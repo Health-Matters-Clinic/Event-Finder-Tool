@@ -76,7 +76,7 @@ export const PORTAL_API_URL =
 // reCAPTCHA v3 - invisible bot protection
 export const RECAPTCHA_SITE_KEY =
   import.meta.env.VITE_RECAPTCHA_SITE_KEY ||
-  '6LfHmlssAAAAAB_K8kuGyUn_GgPf_m8ZsPiBhh0L';
+  '6LeFxTkuAAAAACJp3zbOPCZSWESLKQh4ore8DZPs';
 
 // Local storage keys (used as cache only, backend is source of truth)
 export const STORAGE_KEYS = {
