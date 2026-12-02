@@ -9,6 +9,12 @@ interface PartnerModalProps {
   onClose: () => void;
 }
 
+/** "eventbrite.com/x" is what people type; the browser's URL field rejected it. */
+const withScheme = (v: string): string => {
+  const t = v.trim();
+  return !t || /^https?:\/\//i.test(t) ? t : `https://${t}`;
+};
+
 export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => {
   const t = I18N[lang];
   const [formData, setFormData] = useState({
@@ -44,8 +50,16 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
-    setLoading(true);
     setError('');
+
+    // The form says one of the two is needed, so hold it to that.
+    if (formData.rsvpMode === 'external' && !formData.websiteUrl.trim() && !formData.rsvpContact.trim()) {
+      setError(lang === 'es'
+        ? 'Agregue un enlace de registro o un contacto de registro.'
+        : 'Add a registration link or a registration contact.');
+      return;
+    }
+    setLoading(true);
 
     const params = new URLSearchParams({
       action: 'partner_request',
@@ -57,13 +71,13 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
       proposedDate: formData.proposedDate,
       eventTime: formData.eventTime,
       location: formData.location,
-      websiteUrl: formData.websiteUrl || '',
+      websiteUrl: withScheme(formData.websiteUrl),
       rsvpMode: formData.rsvpMode || '',
       rsvpContact: formData.rsvpContact || '',
       acceptingVolunteers: formData.acceptingVolunteers ? 'true' : 'false',
-      volunteerLink: formData.volunteerLink || '',
+      volunteerLink: withScheme(formData.volunteerLink),
       volunteerContact: formData.volunteerContact || '',
-      ...(notifyOnRsvp && notificationEmail ? { notificationEmail } : {}),
+      ...(formData.rsvpMode === 'hmc-for-partner' && notifyOnRsvp && notificationEmail ? { notificationEmail } : {}),
       lang,
       timestamp: new Date().toISOString(),
     });
@@ -111,12 +125,6 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
 
         {/* Body */}
         <div className="p-4 flex-1 overflow-y-auto">
-          {error && (
-            <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs font-semibold text-red-800 mb-3">
-              {error}
-            </div>
-          )}
-
           {submitted ? (
             <div className="text-center py-6">
               <div className="text-3xl mb-2">✓</div>
@@ -129,11 +137,13 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
             <form onSubmit={handleSubmit} className="space-y-2.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                  <label htmlFor="pe-name" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                     {t.partner_name} *
                   </label>
                   <input
-                    name="name"
+                    id="pe-name"
+                  name="name"
+                  autoComplete="name"
                     value={formData.name}
                     onChange={handleChange}
                     required
@@ -141,11 +151,13 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                  <label htmlFor="pe-email" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                     {t.partner_email} *
                   </label>
                   <input
-                    name="email"
+                    id="pe-email"
+                  name="email"
+                  autoComplete="email"
                     type="email"
                     value={formData.email}
                     onChange={handleChange}
@@ -156,11 +168,13 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
               </div>
 
               <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                <label htmlFor="pe-organization" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                   {t.partner_org} *
                 </label>
                 <input
+                  id="pe-organization"
                   name="organization"
+                  autoComplete="organization"
                   value={formData.organization}
                   onChange={handleChange}
                   required
@@ -169,10 +183,11 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
               </div>
 
               <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                <label htmlFor="pe-eventTitle" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                   {t.partner_event_title} *
                 </label>
                 <input
+                  id="pe-eventTitle"
                   name="eventTitle"
                   value={formData.eventTitle}
                   onChange={handleChange}
@@ -182,10 +197,11 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
               </div>
 
               <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                <label htmlFor="pe-eventDescription" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                   {t.partner_event_desc} *
                 </label>
                 <textarea
+                  id="pe-eventDescription"
                   name="eventDescription"
                   value={formData.eventDescription}
                   onChange={handleChange}
@@ -197,11 +213,12 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                  <label htmlFor="pe-proposedDate" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                     {t.partner_proposed_date} *
                   </label>
                   <input
-                    name="proposedDate"
+                    id="pe-proposedDate"
+                  name="proposedDate"
                     type="date"
                     min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)}
                     value={formData.proposedDate}
@@ -211,11 +228,12 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                  <label htmlFor="pe-eventTime" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                     {lang === 'es' ? 'Hora del Evento' : 'Event Time'} *
                   </label>
                   <input
-                    name="eventTime"
+                    id="pe-eventTime"
+                  name="eventTime"
                     type="text"
                     value={formData.eventTime}
                     onChange={handleChange}
@@ -227,11 +245,13 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
               </div>
 
               <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                <label htmlFor="pe-location" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                   {t.partner_location} *
                 </label>
                 <input
+                  id="pe-location"
                   name="location"
+                  autoComplete="street-address"
                   value={formData.location}
                   onChange={handleChange}
                   required
@@ -256,10 +276,11 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
                   state silently meant "HMC will collect the RSVP for you", which is not
                   something a partner ever actually asked for. Now they say. */}
               <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                <label htmlFor="pe-rsvpMode" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                   {lang === 'es' ? 'Como se registra la gente' : 'How people RSVP'} *
                 </label>
                 <select
+                  id="pe-rsvpMode"
                   name="rsvpMode"
                   required
                   value={formData.rsvpMode}
@@ -299,12 +320,16 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
               {formData.rsvpMode === 'external' && (
                 <>
                   <div>
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                    <label htmlFor="pe-websiteUrl" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                       {lang === 'es' ? 'Enlace de Registro' : 'Registration Link'}
                     </label>
                     <input
-                      name="websiteUrl"
-                      type="url"
+                      id="pe-websiteUrl"
+                  name="websiteUrl"
+                  autoComplete="url"
+                      type="text"
+                      inputMode="url"
+                      autoCapitalize="none"
                       value={formData.websiteUrl}
                       onChange={handleChange}
                       placeholder="https://eventbrite.com/..."
@@ -312,11 +337,12 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                    <label htmlFor="pe-rsvpContact" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                       {lang === 'es' ? 'O contacto de registro' : 'Or registration contact'}
                     </label>
                     <input
-                      name="rsvpContact"
+                      id="pe-rsvpContact"
+                  name="rsvpContact"
                       value={formData.rsvpContact}
                       onChange={handleChange}
                       placeholder={lang === 'es' ? 'Nombre, telefono o correo' : 'Name, phone, or email'}
@@ -353,7 +379,9 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
                   <div className="mt-2 space-y-2">
                     <input
                       name="volunteerLink"
-                      type="url"
+                      type="text"
+                      inputMode="url"
+                      autoCapitalize="none"
                       value={formData.volunteerLink}
                       onChange={handleChange}
                       placeholder={lang === 'es' ? 'Enlace para voluntarios (opcional)' : 'Volunteer sign-up link (optional)'}
@@ -399,6 +427,7 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
                       </label>
                       <input
                         type="email"
+                        required={formData.rsvpMode === 'hmc-for-partner'}
                         value={notificationEmail}
                         onChange={(e) => setNotificationEmail(e.target.value)}
                         placeholder="you@organization.org"
@@ -438,7 +467,13 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
                 )}
               </div>
 
-              <Button type="submit" className="w-full justify-center h-9 mt-1" disabled={loading}>
+              {error && (
+                <div role="alert" ref={(el) => el?.scrollIntoView({ block: 'nearest' })} className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs font-semibold text-red-800">
+                  {error}
+                </div>
+              )}
+
+              <Button type="submit" className="w-full justify-center h-11 mt-1" disabled={loading}>
                 {loading ? '...' : t.partner_submit}
               </Button>
             </form>
