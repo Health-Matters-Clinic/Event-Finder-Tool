@@ -8,6 +8,7 @@ import { Button } from './components/Button';
 import { translateDescription, translateEventTitle, translateProgram } from './utils/translation';
 import AdBannerComponent from './components/AdBanner';
 import { downloadIcs } from './utils/ics';
+import { useEmbedPopup } from './utils/useEmbedPopup';
 
 const RSVPModal = lazy(() => import('./components/RSVPModal').then(m => ({ default: m.RSVPModal })));
 const AdminModal = lazy(() => import('./components/AdminModal').then(m => ({ default: m.AdminModal })));
@@ -719,12 +720,7 @@ const App: React.FC = () => {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Inside the website embed, "fixed" means the middle of a tall frame, which can be
-  // off the visitor's screen. Bring the popup to them.
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (IS_EMBEDDED && selectedEvent) dialogRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [selectedEvent]);
+  const eventPopup = useEmbedPopup();
 
   useEffect(() => {
     if (selectedEvent && listRefs.current[selectedEvent.id]) {
@@ -1064,12 +1060,12 @@ const App: React.FC = () => {
               onClick={() => setLang('en')}
               aria-label="Switch to English"
               aria-pressed={lang === 'en'}
-              className={`px-3 sm:px-4 py-2.5 text-[11px] font-semibold transition-all border-r border-black flex items-center gap-1.5 ${
+              className={`px-3 sm:px-4 max-[359px]:px-2.5 py-2.5 text-[11px] font-semibold transition-all border-r border-black flex items-center gap-1.5 ${
                 lang === 'en' ? 'bg-[#233dff] text-white' : 'text-gray-700 hover:bg-gray-50'
               }`}
             >
               <span
-                className={`w-1.5 h-1.5 rounded-full ${lang === 'en' ? 'bg-white' : 'bg-black'}`}
+                className={`max-[359px]:hidden w-1.5 h-1.5 rounded-full ${lang === 'en' ? 'bg-white' : 'bg-black'}`}
                 aria-hidden="true"
               />
               EN
@@ -1078,12 +1074,12 @@ const App: React.FC = () => {
               onClick={() => setLang('es')}
               aria-label="Switch to Spanish"
               aria-pressed={lang === 'es'}
-              className={`px-3 sm:px-4 py-2.5 text-[11px] font-semibold transition-all flex items-center gap-1.5 ${
+              className={`px-3 sm:px-4 max-[359px]:px-2.5 py-2.5 text-[11px] font-semibold transition-all flex items-center gap-1.5 ${
                 lang === 'es' ? 'bg-[#233dff] text-white' : 'text-gray-700 hover:bg-gray-50'
               }`}
             >
               <span
-                className={`w-1.5 h-1.5 rounded-full ${lang === 'es' ? 'bg-white' : 'bg-black'}`}
+                className={`max-[359px]:hidden w-1.5 h-1.5 rounded-full ${lang === 'es' ? 'bg-white' : 'bg-black'}`}
                 aria-hidden="true"
               />
               ES
@@ -1093,7 +1089,7 @@ const App: React.FC = () => {
           {/* Partner Events Button */}
           <Button
             variant="outline"
-            className="h-11 sm:h-9 !px-3 sm:!px-4"
+            className="h-11 sm:h-9 !px-3 sm:!px-4 max-[359px]:!px-2"
             showDot={false}
             style={{ fontSize: '11px', fontWeight: 600, borderWidth: '1px', textTransform: 'uppercase', letterSpacing: '0.06em' }}
             onClick={() => setIsPartnerOpen(true)}
@@ -1160,11 +1156,13 @@ const App: React.FC = () => {
               role="dialog"
               aria-modal="true"
               aria-label={selectedEvent.title}
+              ref={eventPopup.ref}
+              style={eventPopup.overlay}
               className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-black/40"
               onClick={() => setSelectedEvent(null)}
             >
               <div
-                ref={dialogRef}
+                style={eventPopup.panel}
                 className={`relative bg-white rounded-2xl p-6 w-full max-w-md shadow-xl border border-gray-200 ${IS_EMBEDDED ? 'max-h-[min(90dvh,600px)]' : 'max-h-[90dvh]'} overflow-y-auto`}
                 onClick={(e) => e.stopPropagation()}
               >

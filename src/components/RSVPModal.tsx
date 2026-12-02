@@ -6,6 +6,7 @@ import { Language, ClinicEvent, RSVPPayload } from '../types';
 import { translateEventTitle } from '../utils/translation';
 import { isJoinLink, joinPlatform } from '../utils/virtualAddress';
 import { downloadIcs } from '../utils/ics';
+import { useEmbedPopup } from '../utils/useEmbedPopup';
 
 interface RSVPModalProps {
   event: ClinicEvent | null;
@@ -45,7 +46,7 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
     return d.getTime() === today.getTime();
   }, [event]);
 
-  const panelRef = useRef<HTMLDivElement | null>(null);
+  const popup = useEmbedPopup();
   const errorRef = useRef<HTMLDivElement | null>(null);
 
   // Analytics: RSVP modal opened
@@ -55,7 +56,6 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
       const gtag = (window as any).gtag;
       if (gtag) gtag('event', 'rsvp_modal_open', { event_id: event.id, event_title: event.title });
     } catch {}
-    if (window.self !== window.top) panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -384,6 +384,8 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
 
   return (
     <div
+      ref={popup.ref}
+      style={popup.overlay}
       className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/50"
       onClick={onClose}
       role="dialog"
@@ -391,8 +393,8 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
       aria-label={lang === 'es' ? 'Registro del evento' : 'Event registration'}
     >
       <div
-        ref={panelRef}
-        className={`w-full max-w-md bg-white rounded-2xl shadow-xl ${typeof window !== 'undefined' && window.self !== window.top ? 'max-h-[min(90dvh,600px)]' : 'max-h-[90dvh]'} overflow-hidden flex flex-col`}
+        style={popup.panel}
+        className="w-full max-w-md bg-white rounded-2xl shadow-xl max-h-[90dvh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

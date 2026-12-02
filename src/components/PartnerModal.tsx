@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from './Button';
+import { useEmbedPopup } from '../utils/useEmbedPopup';
 import { Language } from '../types';
 import { I18N } from '../constants';
 import { GOOGLE_APPS_SCRIPT_URL } from '../config';
@@ -39,6 +40,11 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const popup = useEmbedPopup();
+  const errorRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
@@ -102,13 +108,16 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
 
   return (
     <div
+      ref={popup.ref}
+      style={popup.overlay}
       className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/50"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="w-full max-w-md bg-white rounded-2xl shadow-xl max-h-[90vh] overflow-hidden flex flex-col"
+        style={popup.panel}
+        className="w-full max-w-md bg-white rounded-2xl shadow-xl max-h-[90dvh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -468,7 +477,7 @@ export const PartnerModal: React.FC<PartnerModalProps> = ({ lang, onClose }) => 
               </div>
 
               {error && (
-                <div role="alert" ref={(el) => el?.scrollIntoView({ block: 'nearest' })} className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs font-semibold text-red-800">
+                <div role="alert" ref={errorRef} className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs font-semibold text-red-800">
                   {error}
                 </div>
               )}
