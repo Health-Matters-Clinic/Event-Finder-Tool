@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { displayableFlyerUrl } from './utils/flyerUrl';
 import { isJoinLink, onlineLabel } from './utils/virtualAddress';
+import { buildSeriesIndex, seriesFor } from './utils/recurrence';
 import { EVENTS, I18N } from './constants';
 import { GOOGLE_APPS_SCRIPT_URL, PORTAL_API_URL, STORAGE_KEYS, fetchAdBanners, AdBanner } from './config';
 import { ClinicEvent, Language, RsvpMode } from './types';
@@ -655,6 +656,9 @@ const App: React.FC = () => {
     fetchAdBanners().then(setAdBanners).catch(() => {});
   }, []);
 
+  // Events that share a title are one recurring event, a card per date. See utils/recurrence.ts.
+  const seriesIndex = useMemo<Map<string, ClinicEvent[]>>(() => buildSeriesIndex(events), [events]);
+
   const filteredEvents = useMemo(() => {
     return events
       .filter((event) => {
@@ -1191,6 +1195,11 @@ const App: React.FC = () => {
                     {lang === 'es' ? 'PATROCINADO' : 'SPONSORED'}
                   </span>
                 )}
+                {seriesFor(seriesIndex, selectedEvent).length > 0 && (
+                  <span className="inline-block bg-gray-100 text-gray-700 border border-gray-200 px-3 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wide">
+                    {lang === 'es' ? 'SE REPITE' : 'REPEATS'}
+                  </span>
+                )}
                 {selectedEvent.date && eventHasPassed(selectedEvent) && (
                   <span className="inline-block bg-gray-100 text-gray-600 border border-gray-200 px-3 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wide">
                     {t.past}
@@ -1258,6 +1267,57 @@ const App: React.FC = () => {
                     )}
                   </p>
                 </div>
+                {/* Every date of a recurring event. Each date is its own event with its own
+                    flyer and description, so this is a way to hop between them. */}
+                {(() => {
+                  const dates: ClinicEvent[] = seriesFor(seriesIndex, selectedEvent);
+                  if (dates.length === 0) return null;
+                  const fmt = (e: ClinicEvent) => {
+                    const [y, m, d] = e.date.split('T')[0].split('-').map(Number);
+                    return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', {
+                      weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+                    });
+                  };
+                  return (
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-2">
+                        {lang === 'es' ? 'Todas las fechas' : 'All dates'}
+                      </label>
+                      <ul className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                        {dates.map((e) => {
+                          const current = e.id === selectedEvent.id;
+                          const over = e.date ? eventHasPassed(e) : false;
+                          return (
+                            <li key={e.id}>
+                              <button
+                                type="button"
+                                aria-current={current ? 'true' : undefined}
+                                disabled={current}
+                                onClick={() => setSelectedEvent(e)}
+                                className={`w-full min-h-[44px] flex items-center justify-between gap-3 text-left rounded-lg border px-3 py-2 text-sm transition-colors ${
+                                  current
+                                    ? 'border-[#233dff] bg-[#f0f4ff] text-[#233dff] font-bold'
+                                    : over
+                                      ? 'border-gray-200 text-gray-400 hover:border-gray-300'
+                                      : 'border-gray-200 text-gray-800 font-semibold hover:border-[#233dff]'
+                                }`}
+                              >
+                                <span>{fmt(e)}</span>
+                                <span className="text-xs font-medium">
+                                  {current
+                                    ? (lang === 'es' ? 'Viendo' : 'Viewing')
+                                    : over
+                                      ? t.past
+                                      : e.time}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  );
+                })()}
                 <div>
                   <label className="block text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-2">
                     {lang === 'es' ? 'Donde' : 'Where'}
@@ -1674,6 +1734,11 @@ const App: React.FC = () => {
                     {event.isSponsored && (
                       <span className="bg-[#f0f4ff] text-[#233dff] border border-[#233dff]/30 px-2 py-0.5 rounded-full text-[8px] font-semibold uppercase tracking-wider">
                         {lang === 'es' ? 'PATROCINADO' : 'SPONSORED'}
+                      </span>
+                    )}
+                    {seriesFor(seriesIndex, event).length > 0 && (
+                      <span className="bg-gray-100 text-gray-700 border border-gray-200 px-2 py-0.5 rounded-full text-[8px] font-semibold uppercase tracking-wider">
+                        {lang === 'es' ? 'SE REPITE' : 'REPEATS'}
                       </span>
                     )}
                     {event.saveTheDate && !event.isPromoted && !(event.time && event.time !== 'TBD' && event.address && event.address.length > 15) && (
