@@ -1321,10 +1321,17 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     const { name, value, type } = e.target;
     const checked = (e.target as HTMLInputElement).checked;
 
-    setFormData((prev) => ({
-      ...prev,
-      [name]: type === 'checkbox' ? checked : value,
-    }));
+    setFormData((prev) => {
+      const next = { ...prev, [name]: type === 'checkbox' ? checked : value };
+      // The label is derived from the date until somebody types their own. Changing the date
+      // of a duplicated event used to leave the old label behind, so a Sunday event went out
+      // reading "Saturday, December 5". Follow the date while the label is blank or is still
+      // the one the previous date produced, and leave a label a person wrote alone.
+      if (name === 'date' && value && (!prev.dateDisplay || prev.dateDisplay === longDate(prev.date))) {
+        next.dateDisplay = longDate(value);
+      }
+      return next;
+    });
   };
 
   const handleSaveEvent = async (e: React.FormEvent) => {
@@ -1403,7 +1410,9 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     const span = eventToSave.endDate ? isoDaysBetween(eventToSave.date, eventToSave.endDate) : 0;
     const batch: ClinicEvent[] = planned.map((d, i) =>
       i === 0
-        ? eventToSave
+        // The copies are labelled from their own date, so the first is too. Whatever the label
+        // field held belonged to the date it was copied from, not to this one.
+        ? (repeating ? { ...eventToSave, dateDisplay: longDate(d) } : eventToSave)
         : {
             ...eventToSave,
             id: `${eventToSave.id}-r${i}`,
