@@ -68,10 +68,53 @@
     close.setAttribute('aria-label', 'Dismiss maintenance notice');
     close.addEventListener('click', function () {
       try { sessionStorage.setItem(KEY, '1'); } catch (e) { /* ignore */ }
+      if (bar._hmcRestore) bar._hmcRestore();
       if (bar.parentNode) bar.parentNode.removeChild(bar);
     });
     bar.appendChild(close);
     document.body.insertBefore(bar, document.body.firstChild);
+    keepHeadersBelow(bar);
+  }
+
+  // A header fixed to the top of the screen ignores the strip above it and ends up underneath it.
+  // Find those headers and move them down by however much of the strip is still on screen, so the
+  // logo and menu stay clickable, then put them back when the strip is dismissed.
+  function keepHeadersBelow(bar) {
+    var tracked = [];
+    function scan() {
+      var all = document.body.querySelectorAll('*');
+      for (var i = 0; i < all.length && i < 4000; i++) {
+        var e = all[i];
+        if (bar.contains(e) || e._hmcShift) continue;
+        var cs = window.getComputedStyle(e);
+        if (cs.position !== 'fixed' || cs.top === 'auto' || parseFloat(cs.top) > 1) continue;
+        var r = e.getBoundingClientRect();
+        // Skip full-screen overlays and drawers. Only slim bars that sit across the top.
+        if (r.width < window.innerWidth * 0.5 || r.height <= 0 || r.height > window.innerHeight * 0.4) continue;
+        e._hmcShift = { top: e.style.getPropertyValue('top'), pri: e.style.getPropertyPriority('top') };
+        tracked.push(e);
+      }
+    }
+    function place() {
+      if (!bar.parentNode) return;
+      var gap = Math.max(0, Math.round(bar.getBoundingClientRect().bottom));
+      for (var i = 0; i < tracked.length; i++) tracked[i].style.setProperty('top', gap + 'px', 'important');
+    }
+    function restore() {
+      for (var i = 0; i < tracked.length; i++) {
+        var o = tracked[i]._hmcShift;
+        if (o && o.top) tracked[i].style.setProperty('top', o.top, o.pri); else tracked[i].style.removeProperty('top');
+        tracked[i]._hmcShift = null;
+      }
+      tracked = [];
+      window.removeEventListener('scroll', place);
+      window.removeEventListener('resize', place);
+    }
+    // Pages draw their header after this runs, so look again as the page settles.
+    [0, 600, 1800, 4000].forEach(function (ms) { setTimeout(function () { if (bar.parentNode) { scan(); place(); } }, ms); });
+    window.addEventListener('scroll', place, { passive: true });
+    window.addEventListener('resize', place);
+    bar._hmcRestore = restore;
   }
 
   function whenReady(fn) {
