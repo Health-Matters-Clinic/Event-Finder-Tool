@@ -1,10 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from './Button';
 import { I18N } from '../constants';
 import { GOOGLE_APPS_SCRIPT_URL, PORTAL_API_URL, RECAPTCHA_SITE_KEY, buildGasUrl } from '../config';
 import { Language, ClinicEvent, RSVPPayload } from '../types';
 import { translateEventTitle } from '../utils/translation';
 import { isJoinLink, joinPlatform } from '../utils/virtualAddress';
+import { downloadIcs } from '../utils/ics';
+import { useEmbedPopup } from '../utils/useEmbedPopup';
 
 interface RSVPModalProps {
   event: ClinicEvent | null;
@@ -44,18 +46,27 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
     return d.getTime() === today.getTime();
   }, [event]);
 
-  if (!event) return null;
-
-  const displayTitle = translateEventTitle(event.title, lang, event);
+  const popup = useEmbedPopup();
+  const errorRef = useRef<HTMLDivElement | null>(null);
 
   // Analytics: RSVP modal opened
-  React.useEffect(() => {
+  useEffect(() => {
+    if (!event) return;
     try {
       const gtag = (window as any).gtag;
       if (gtag) gtag('event', 'rsvp_modal_open', { event_id: event.id, event_title: event.title });
     } catch {}
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The message sits by the button, and is scrolled to, so a failed tap is never silent.
+  useEffect(() => {
+    if (errorMsg) errorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [errorMsg, state]);
+
+  if (!event) return null;
+
+  const displayTitle = translateEventTitle(event.title, lang, event);
 
   const toggleNeed = (val: string) => {
     setNeeds((prev) => (prev.includes(val) ? prev.filter((v) => v !== val) : [...prev, val]));
@@ -175,7 +186,9 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
     }
   };
 
-  const phoneRegex = /^\+?[\d\s\-\(\)]{10,15}$/;
+  // Counts digits, so "+1 (323) 990-4325" and "323.990.4325" are both accepted.
+  const isValidPhone = (v: string) =>
+    /^\+?[\d\s\-.()]+$/.test(v) && v.replace(/\D/g, '').length >= 10 && v.replace(/\D/g, '').length <= 15;
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   const handlePreRegister = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -196,7 +209,7 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
     const wantsEmail = contactMethods.has('email');
 
     // Validate phone format if provided or required
-    if (phone && !phoneRegex.test(phone)) {
+    if (phone && !isValidPhone(phone)) {
       setState('error');
       setErrorMsg(
         lang === 'es'
@@ -350,73 +363,17 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
   };
 
   const downloadICS = () => {
-    const dateStr = event.date || ''; // YYYY-MM-DD
-    const parseTimeMinutes = (timeStr: string): number => {
-      // Returns total minutes from midnight (local PT time)
-      if (!timeStr || timeStr === 'TBD') return 12 * 60;
-      const match = timeStr.match(/(\d{1,2}):?(\d{2})?\s*(AM|PM|am|pm)?/i);
-      if (!match) return 12 * 60;
-      let hours = parseInt(match[1]);
-      const mins = match[2] ? parseInt(match[2]) : 0;
-      const ampm = (match[3] || '').toUpperCase();
-      if (ampm === 'PM' && hours < 12) hours += 12;
-      if (ampm === 'AM' && hours === 12) hours = 0;
-      return hours * 60 + mins;
-    };
-
-    const toUtcICS = (localDateStr: string, localMinutes: number): string => {
-      // PDT = UTC-7; convert local PT minutes to UTC by adding 7 hours (420 minutes)
-      const PDT_OFFSET_MINUTES = 7 * 60;
-      const utcMinutes = localMinutes + PDT_OFFSET_MINUTES;
-      const [year, month, day] = localDateStr.split('-').map(Number);
-      // Build a date to handle day rollover
-      const base = new Date(Date.UTC(year, month - 1, day, 0, utcMinutes));
-      const y = base.getUTCFullYear();
-      const mo = String(base.getUTCMonth() + 1).padStart(2, '0');
-      const d = String(base.getUTCDate()).padStart(2, '0');
-      const h = String(base.getUTCHours()).padStart(2, '0');
-      const mi = String(base.getUTCMinutes()).padStart(2, '0');
-      return `${y}${mo}${d}T${h}${mi}00Z`;
-    };
-
-    const parts = (event.time || '').split(/[-–]/);
-    const startMins = parseTimeMinutes(parts[0]?.trim() || '');
-    const endMins = parts[1]
-      ? parseTimeMinutes(parts[1].trim())
-      : startMins + 120;
-
-    const start = toUtcICS(dateStr, startMins);
-    const end = toUtcICS(dateStr, endMins);
-
-    const icsContent = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'PRODID:-//Health Matters Clinic//Event Finder//EN',
-      'BEGIN:VEVENT',
-      `DTSTART:${start}`,
-      `DTEND:${end}`,
-      `SUMMARY:${displayTitle}`,
-      `DESCRIPTION:${(event.description || '').replace(/\n/g, '\\n')}`,
-      `LOCATION:${event.address || ''}`,
-      `UID:${event.id}@healthmatters.clinic`,
-      'END:VEVENT',
-      'END:VCALENDAR'
-    ].join('\r\n');
-
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream;
-    if (isIOS) {
-      window.open('data:text/calendar;charset=utf-8,' + encodeURIComponent(icsContent));
-    } else {
-      const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${displayTitle.replace(/[^a-z0-9]/gi, '-')}.ics`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    }
+    const online = event.isVirtual !== false && isJoinLink(event.address);
+    downloadIcs({
+      id: event.id,
+      date: event.date,
+      endDate: event.endDate,
+      time: event.time,
+      title: displayTitle,
+      description: event.description,
+      // The join link goes into the calendar only after someone has registered.
+      location: online ? (state === 'preregistered' ? event.address : 'Online') : [event.address, event.city].filter(Boolean).join(', '),
+    });
   };
 
   // An online event's address is its join link. Shown on the confirmation screen so
@@ -427,6 +384,8 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
 
   return (
     <div
+      ref={popup.ref}
+      style={popup.overlay}
       className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/50"
       onClick={onClose}
       role="dialog"
@@ -434,7 +393,8 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
       aria-label={lang === 'es' ? 'Registro del evento' : 'Event registration'}
     >
       <div
-        className="w-full max-w-md bg-white rounded-2xl shadow-xl max-h-[90vh] overflow-hidden flex flex-col"
+        style={popup.panel}
+        className="w-full max-w-md bg-white rounded-2xl shadow-xl max-h-[90dvh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -470,12 +430,6 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
             </div>
           )}
           {/* Status */}
-          {state === 'error' && (
-            <div className="bg-red-50 border-2 border-red-200 rounded-xl p-4 text-sm font-semibold text-red-800">
-              {errorMsg || (lang === 'es' ? 'Algo salio mal.' : 'Something went wrong.')}
-            </div>
-          )}
-
           {state === 'preregistered' && (
             <div className="bg-green-50 border border-green-200 rounded-lg p-4 text-center">
               <div className="text-2xl mb-1">✓</div>
@@ -556,13 +510,13 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
 
                 <div>
                   <label htmlFor="rsvp-email" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
-                    {lang === 'es' ? 'Correo' : 'Email'}
-                    {contactMethods.has('email') && <span className="text-red-500 ml-0.5">*</span>}
+                    {lang === 'es' ? 'Correo' : 'Email'} *
                   </label>
                   <input
                     id="rsvp-email"
                     name="email"
                     type="email"
+                    required
                     autoComplete="email"
                     style={{ fontSize: '16px' }}
                     className="w-full bg-white border-2 border-gray-200 px-3 py-2 rounded-lg text-base font-semibold focus:border-[#233dff] focus:bg-[#f0f4ff] focus:outline-none focus:ring-2 focus:ring-[#233dff]/30 transition-all placeholder:text-gray-400 placeholder:font-normal"
@@ -588,17 +542,9 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
               </div>
 
               <p className="text-[10px] text-gray-500 -mt-1">
-                {lang === 'es'
-                  ? contactMethods.has('email')
-                    ? '* Seleccionaste Email: se requiere correo'
-                    : contactMethods.has('text')
-                    ? '* Seleccionaste Texto: se requiere teléfono'
-                    : '* Se requiere correo o teléfono'
-                  : contactMethods.has('email')
-                  ? '* Email selected: email required'
-                  : contactMethods.has('text')
-                  ? '* Text selected: phone required'
-                  : '* Email or phone required'}
+                {contactMethods.has('text')
+                  ? lang === 'es' ? '* Correo y teléfono requeridos para mensajes de texto' : '* Email and phone are required for text reminders'
+                  : lang === 'es' ? '* Requerido' : '* Required'}
               </p>
 
               {/* Minor exception */}
@@ -761,10 +707,11 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
 
               {/* Accessibility needs */}
               <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                <label htmlFor="rsvp-access" className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
                   {lang === 'es' ? 'Necesidades de accesibilidad (opcional):' : 'Accessibility needs (optional):'}
                 </label>
                 <input
+                  id="rsvp-access"
                   type="text"
                   value={accessibilityNeeds}
                   onChange={(e) => setAccessibilityNeeds(e.target.value)}
@@ -866,6 +813,12 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
                 </div>
               )}
 
+              {(state === 'error' || errorMsg) && (
+                <div ref={errorRef} role="alert" className="bg-red-50 border-2 border-red-200 rounded-xl p-3 text-sm font-semibold text-red-800">
+                  {errorMsg || (lang === 'es' ? 'Algo salió mal.' : 'Something went wrong.')}
+                </div>
+              )}
+
               {/* Actions */}
               <div className="flex gap-2 pt-1">
                 <Button
@@ -873,7 +826,7 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
                   type="submit"
                   disabled={state === 'submitting'}
                 >
-                  {state === 'submitting' ? '...' : 'RSVP'}
+                  {state === 'submitting' ? (lang === 'es' ? 'Enviando' : 'Sending') : 'RSVP'}
                 </Button>
                 <Button
                   variant="outline"

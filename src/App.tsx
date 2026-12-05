@@ -7,6 +7,8 @@ import { ClinicEvent, Language, RsvpMode } from './types';
 import { Button } from './components/Button';
 import { translateDescription, translateEventTitle, translateProgram } from './utils/translation';
 import AdBannerComponent from './components/AdBanner';
+import { downloadIcs } from './utils/ics';
+import { useEmbedPopup } from './utils/useEmbedPopup';
 
 const RSVPModal = lazy(() => import('./components/RSVPModal').then(m => ({ default: m.RSVPModal })));
 const AdminModal = lazy(() => import('./components/AdminModal').then(m => ({ default: m.AdminModal })));
@@ -181,6 +183,9 @@ const trackExternalRsvp = (e: ClinicEvent, label: 'register' | 'more_info'): voi
 };
 
 const DEFAULT_CENTER: [number, number] = [33.9719, -118.2108];
+
+/** True inside the iframe on healthmatters.clinic, where the frame is taller than the screen. */
+const IS_EMBEDDED = typeof window !== 'undefined' && window.self !== window.top;
 const PUBLIC_EVENTFINDER_URL = 'https://eventfinder.healthmatters.clinic/';
 
 const mergeEventData = (base: ClinicEvent, incoming: ClinicEvent): ClinicEvent => {
@@ -384,7 +389,7 @@ const App: React.FC = () => {
   const [isPartnerOpen, setIsPartnerOpen] = useState(false);
   const [locationSearch, setLocationSearch] = useState('');
   const [filters, setFilters] = useState({ month: '', program: '', showPast: false, ceApproved: false });
-  const [mobileView, setMobileView] = useState<'map' | 'list'>('map');
+  const [mobileView, setMobileView] = useState<'map' | 'list'>('list');
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
   const [pendingEventSlug, setPendingEventSlug] = useState<string | null>(null);
   const [referralCode, setReferralCode] = useState<string | null>(null);
@@ -695,10 +700,27 @@ const App: React.FC = () => {
   // user had to tab to the X.
   useEffect(() => {
     if (!selectedEvent) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSelectedEvent(null); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (isRSVPOpen) setIsRSVPOpen(false);
+      else setSelectedEvent(null);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedEvent]);
+  }, [selectedEvent, isRSVPOpen]);
+
+  useEffect(() => {
+    const onPop = () => {
+      if (!new URL(window.location.href).searchParams.get('event')) {
+        setIsRSVPOpen(false);
+        setSelectedEvent(null);
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const eventPopup = useEmbedPopup();
 
   useEffect(() => {
     if (selectedEvent && listRefs.current[selectedEvent.id]) {
@@ -783,7 +805,8 @@ const App: React.FC = () => {
       markersRef.current[event.id] = marker;
     });
 
-    if (filteredEvents.length > 0 && !selectedEvent) {
+    const size = mapRef.current.getSize();
+    if (filteredEvents.length > 0 && !selectedEvent && size.x > 0 && size.y > 0) {
       try {
         const group = L.featureGroup(Object.values(markersRef.current));
         mapRef.current.fitBounds(group.getBounds().pad(0.2));
@@ -828,13 +851,28 @@ const App: React.FC = () => {
     }
   }, [filteredEvents, selectedEvent]);
 
+  useEffect(() => {
+    if (mobileView !== 'map' || !mapRef.current) return;
+    const timer = setTimeout(() => {
+      const map = mapRef.current;
+      if (!map) return;
+      map.invalidateSize();
+      const markers = Object.values(markersRef.current);
+      if (selectedEvent && markersRef.current[selectedEvent.id]) {
+        map.setView([selectedEvent.lat, selectedEvent.lng], 14);
+      } else if (markers.length) {
+        map.fitBounds(L.featureGroup(markers).getBounds().pad(0.2));
+      }
+    }, 50);
+    return () => clearTimeout(timer);
+  // Only when the view changes; picking an event is handled where it is picked.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mobileView]);
+
   const handleSelectEvent = (event: ClinicEvent) => {
     setSelectedEvent(event);
     const isVirtual = isVirtualEvent(event) || (event.lat === 0 && event.lng === 0);
     if (!isVirtual) mapRef.current?.setView([event.lat, event.lng], 14);
-    if (window.innerWidth < 768) {
-      setMobileView('map');
-    }
   };
 
   const [shareConfirm, setShareConfirm] = useState('');
@@ -975,8 +1013,11 @@ const App: React.FC = () => {
   useEffect(() => {
     if (selectedEvent) {
       const url = new URL(window.location.href);
-      url.searchParams.set('event', selectedEvent.id);
-      window.history.pushState({}, '', url.toString());
+      // Add a history entry only when the address changes, so one Back closes the popup.
+      if (url.searchParams.get('event') !== selectedEvent.id) {
+        url.searchParams.set('event', selectedEvent.id);
+        window.history.pushState({}, '', url.toString());
+      }
       document.title = `${selectedEvent.title} | Health Matters Clinic Event Finder`;
     } else {
       const url = new URL(window.location.href);
@@ -1000,11 +1041,11 @@ const App: React.FC = () => {
 
   return (
     <div className="flex flex-col bg-[#f5f3ef] font-['Inter'] selection:bg-[#233dff] selection:text-white" style={{ minHeight: '100%' }}>
-      <header className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 sm:py-4 z-[200] relative flex items-center justify-between gap-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+      <header className="bg-white border-b border-gray-200 px-3 sm:px-6 py-3 sm:py-4 z-[200] relative flex items-center justify-between gap-2 sm:gap-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
         {/* Left: Tool name */}
         <div className="flex min-w-0 items-center gap-4">
           <div className="min-w-0">
-            <h1 className="truncate text-lg sm:text-xl font-medium text-[#1a1a1a] tracking-normal leading-none">
+            <h1 className="whitespace-nowrap text-base sm:text-xl font-medium text-[#1a1a1a] tracking-normal leading-none">
               Event Finder
             </h1>
             <p className="hidden sm:block text-[10px] text-gray-500 font-semibold tracking-[0.02em]">{t.app_subtitle}</p>
@@ -1019,12 +1060,12 @@ const App: React.FC = () => {
               onClick={() => setLang('en')}
               aria-label="Switch to English"
               aria-pressed={lang === 'en'}
-              className={`px-4 py-2.5 text-[11px] font-semibold transition-all border-r border-black flex items-center gap-1.5 ${
+              className={`px-3 sm:px-4 max-[359px]:px-2.5 py-2.5 text-[11px] font-semibold transition-all border-r border-black flex items-center gap-1.5 ${
                 lang === 'en' ? 'bg-[#233dff] text-white' : 'text-gray-700 hover:bg-gray-50'
               }`}
             >
               <span
-                className={`w-1.5 h-1.5 rounded-full ${lang === 'en' ? 'bg-white' : 'bg-black'}`}
+                className={`max-[359px]:hidden w-1.5 h-1.5 rounded-full ${lang === 'en' ? 'bg-white' : 'bg-black'}`}
                 aria-hidden="true"
               />
               EN
@@ -1033,12 +1074,12 @@ const App: React.FC = () => {
               onClick={() => setLang('es')}
               aria-label="Switch to Spanish"
               aria-pressed={lang === 'es'}
-              className={`px-4 py-2.5 text-[11px] font-semibold transition-all flex items-center gap-1.5 ${
+              className={`px-3 sm:px-4 max-[359px]:px-2.5 py-2.5 text-[11px] font-semibold transition-all flex items-center gap-1.5 ${
                 lang === 'es' ? 'bg-[#233dff] text-white' : 'text-gray-700 hover:bg-gray-50'
               }`}
             >
               <span
-                className={`w-1.5 h-1.5 rounded-full ${lang === 'es' ? 'bg-white' : 'bg-black'}`}
+                className={`max-[359px]:hidden w-1.5 h-1.5 rounded-full ${lang === 'es' ? 'bg-white' : 'bg-black'}`}
                 aria-hidden="true"
               />
               ES
@@ -1048,7 +1089,7 @@ const App: React.FC = () => {
           {/* Partner Events Button */}
           <Button
             variant="outline"
-            className="h-11 sm:h-9 px-4"
+            className="h-11 sm:h-9 !px-3 sm:!px-4 max-[359px]:!px-2"
             showDot={false}
             style={{ fontSize: '11px', fontWeight: 600, borderWidth: '1px', textTransform: 'uppercase', letterSpacing: '0.06em' }}
             onClick={() => setIsPartnerOpen(true)}
@@ -1104,7 +1145,7 @@ const App: React.FC = () => {
         </div>
 
         <div
-          className={`flex-1 relative bg-[#e8e6e0] min-h-0 h-[50vh] md:h-[100dvh] md:sticky md:top-0 md:self-start ${
+          className={`flex-1 relative bg-[#e8e6e0] min-h-0 h-[50vh] ${IS_EMBEDDED ? 'md:h-[min(100dvh,760px)]' : 'md:h-[100dvh]'} md:sticky md:top-0 md:self-start ${
             mobileView === 'map' ? 'block' : 'hidden'
           } md:block`}
         >
@@ -1115,16 +1156,20 @@ const App: React.FC = () => {
               role="dialog"
               aria-modal="true"
               aria-label={selectedEvent.title}
+              ref={eventPopup.ref}
+              style={eventPopup.overlay}
               className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-black/40"
               onClick={() => setSelectedEvent(null)}
             >
               <div
-                className="relative bg-white rounded-2xl p-6 w-full max-w-md shadow-xl border border-gray-200 max-h-[90dvh] overflow-y-auto"
+                style={eventPopup.panel}
+                className={`relative bg-white rounded-2xl p-6 w-full max-w-md shadow-xl border border-gray-200 ${IS_EMBEDDED ? 'max-h-[min(90dvh,600px)]' : 'max-h-[90dvh]'} overflow-y-auto`}
                 onClick={(e) => e.stopPropagation()}
               >
               <button
                 onClick={() => setSelectedEvent(null)}
-                className="absolute top-6 right-6 w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-black hover:bg-gray-200 transition-all"
+                aria-label={lang === 'es' ? 'Cerrar' : 'Close'}
+                className="absolute top-4 right-4 w-11 h-11 rounded-full flex items-center justify-center text-gray-400 hover:text-black hover:bg-gray-200 transition-all"
               >
                 X
               </button>
@@ -1180,7 +1225,7 @@ const App: React.FC = () => {
                     <img
                       src={selectedEvent.flyerUrl}
                       alt={`${selectedEvent.title} flyer`}
-                      className="w-full rounded-xl border border-gray-200 shadow-sm max-h-[45vw] sm:max-h-none object-cover object-top"
+                      className="w-full h-auto rounded-xl border border-gray-200 shadow-sm object-contain"
                       onError={(e) => (e.currentTarget.style.display = 'none')}
                     />
                   </div>
@@ -1309,18 +1354,19 @@ const App: React.FC = () => {
                     </div>
                   ) : resolveRsvpMode(selectedEvent) === 'external' ? (
                     selectedEvent.websiteUrl ? (
-                      <a
+                      // An anchor styled as the button, not a button inside an anchor.
+                      // The host name can be long, so the label wraps and the height grows.
+                      <Button
                         href={selectedEvent.websiteUrl.startsWith('http') ? selectedEvent.websiteUrl : `https://${selectedEvent.websiteUrl}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => trackExternalRsvp(selectedEvent, 'register')}
+                        className="w-full justify-center min-h-12 h-auto text-center pill-btn-wrap"
                       >
-                        <Button className="w-full justify-center h-12">
-                          {lang === 'es'
-                            ? `Registrarse con ${hostLabel(selectedEvent, lang)}`
-                            : `RSVP with ${hostLabel(selectedEvent, lang)}`}
-                        </Button>
-                      </a>
+                        {lang === 'es'
+                          ? `Registrarse con ${hostLabel(selectedEvent, lang)}`
+                          : `RSVP with ${hostLabel(selectedEvent, lang)}`}
+                      </Button>
                     ) : selectedEvent.rsvpContact ? (
                       // No registration page, but a real way to reach the host. A dead
                       // button would be worse than the contact details themselves.
@@ -1369,45 +1415,17 @@ const App: React.FC = () => {
                   <Button
                     variant="outline"
                     className="justify-center h-11"
-                    onClick={() => {
-                      const d = (selectedEvent.date || '').replace(/-/g, '');
-                      // Parse actual event time (e.g., "8:00 AM", "5:45 PM - 7:30 PM", "10:15 AM - 11:45 AM")
-                      const parseTime = (timeStr: string): string => {
-                        if (!timeStr || timeStr === 'TBD') return '120000';
-                        const match = timeStr.match(/(\d{1,2}):?(\d{2})?\s*(AM|PM|am|pm)?/i);
-                        if (!match) return '120000';
-                        let hours = parseInt(match[1]);
-                        const mins = match[2] ? match[2] : '00';
-                        const ampm = (match[3] || '').toUpperCase();
-                        if (ampm === 'PM' && hours < 12) hours += 12;
-                        if (ampm === 'AM' && hours === 12) hours = 0;
-                        return `${String(hours).padStart(2,'0')}${mins}00`;
-                      };
-                      const timeStr = selectedEvent.time || '';
-                      const parts = timeStr.split(/[-–]/);
-                      const startTime = parseTime(parts[0]?.trim() || '');
-                      const endTime = parts[1] ? parseTime(parts[1].trim()) :
-                        // Default to 2 hours after start if no end time
-                        String(Math.min(23, parseInt(startTime.substring(0,2)) + 2)).padStart(2,'0') + startTime.substring(2);
-                      const ics = [
-                        'BEGIN:VCALENDAR',
-                        'VERSION:2.0',
-                        'BEGIN:VEVENT',
-                        `DTSTART:${d}T${startTime}`,
-                        `DTEND:${d}T${endTime}`,
-                        `SUMMARY:${selectedEvent.title}`,
-                        `DESCRIPTION:${selectedEvent.description || ''}`,
-                        `LOCATION:${joinLinkOf(selectedEvent) ? (resolveRsvpMode(selectedEvent) === 'none' ? joinLinkOf(selectedEvent) : 'Online') : (selectedEvent.address || 'Virtual Event')}`,
-                        `UID:${selectedEvent.id}@healthmatters.clinic`,
-                        'END:VEVENT',
-                        'END:VCALENDAR'
-                      ].join('\r\n');
-                      const blob = new Blob([ics], { type: 'text/calendar' });
-                      const link = document.createElement('a');
-                      link.href = URL.createObjectURL(blob);
-                      link.download = `${selectedEvent.title.replace(/[^a-z0-9]/gi, '-')}.ics`;
-                      link.click();
-                    }}
+                    onClick={() => downloadIcs({
+                      id: selectedEvent.id,
+                      date: selectedEvent.date,
+                      endDate: selectedEvent.endDate,
+                      time: selectedEvent.time,
+                      title: translateEventTitle(selectedEvent.title, lang, selectedEvent),
+                      description: selectedEvent.description,
+                      location: joinLinkOf(selectedEvent)
+                        ? (resolveRsvpMode(selectedEvent) === 'none' ? joinLinkOf(selectedEvent) : 'Online')
+                        : fullAddress(selectedEvent) || 'Online',
+                    })}
                   >
                     {lang === 'es' ? 'Calendario' : 'Calendar'}
                   </Button>
@@ -1758,7 +1776,7 @@ const App: React.FC = () => {
       </main>
 
       <Suspense fallback={null}>
-        {isRSVPOpen && (
+        {isRSVPOpen && selectedEvent && (
           <RSVPModal
             event={selectedEvent}
             lang={lang}
