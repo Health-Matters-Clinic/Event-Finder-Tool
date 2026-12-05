@@ -27,6 +27,9 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
   const [guestCount, setGuestCount] = useState<number>(0);
 
   const [checkinToken, setCheckinToken] = useState<string>('');
+  // The public feed leaves an online event's link out. The portal sends it back once
+  // the registration is recorded.
+  const [revealedLink, setRevealedLink] = useState<string>('');
   const [submittedEmail, setSubmittedEmail] = useState<string>('');
   const [emailMayBeDelayed, setEmailMayBeDelayed] = useState<boolean>(false);
 
@@ -122,7 +125,11 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
           sms_consent: payload.sms_consent,
           guests: payload.guests,
         }),
-      }).then((response) => response.ok).catch(() => false);
+      }).then(async (response) => {
+        const body = await response.json().catch(() => null);
+        if (response.ok && isJoinLink(body?.joinLink)) setRevealedLink(String(body.joinLink).trim());
+        return response.ok;
+      }).catch(() => false);
     }
 
     // Primary write goes to Google Apps Script, which writes to the Sheet and sends the confirmation email
@@ -363,7 +370,7 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
   };
 
   const downloadICS = () => {
-    const online = event.isVirtual !== false && isJoinLink(event.address);
+    const online = !!joinLink || event.hasJoinLink === true;
     downloadIcs({
       id: event.id,
       date: event.date,
@@ -372,14 +379,14 @@ export const RSVPModal: React.FC<RSVPModalProps> = ({ event, lang, onClose, setL
       title: displayTitle,
       description: event.description,
       // The join link goes into the calendar only after someone has registered.
-      location: online ? (state === 'preregistered' ? event.address : 'Online') : [event.address, event.city].filter(Boolean).join(', '),
+      location: online ? (state === 'preregistered' && joinLink ? joinLink : 'Online') : [event.address, event.city].filter(Boolean).join(', '),
     });
   };
 
   // An online event's address is its join link. Shown on the confirmation screen so
   // someone who just registered is not left waiting on the email to find out how
   // to attend.
-  const joinLink = event.isVirtual !== false && isJoinLink(event.address) ? event.address.trim() : '';
+  const joinLink = revealedLink || (event.isVirtual !== false && isJoinLink(event.address) ? event.address.trim() : '');
   const joinPlatformName = joinPlatform(joinLink, lang);
 
   return (

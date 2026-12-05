@@ -237,6 +237,32 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const [editingEvent, setEditingEvent] = useState<ClinicEvent | null>(null);
   const [formData, setFormData] = useState<ClinicEvent>(emptyEvent);
   const [eventFormat, setEventFormat] = useState<'in-person' | 'in-person-tba' | 'virtual'>('in-person');
+  // Join links the public feed leaves out, read back for a signed-in admin. Kept here
+  // only, never written into the event list the browser caches.
+  const [joinLinks, setJoinLinks] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const token = sessionStorage.getItem(STORAGE_KEYS.ADMIN_TOKEN) || '';
+    const hash = sessionStorage.getItem(STORAGE_KEYS.ADMIN_HASH) || '';
+    if (view !== 'main' || (!token && !hash)) return;
+    fetch(`${PORTAL_API_URL}/api/public/event-admin/join-links`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+      body: JSON.stringify({ hash }),
+    })
+      .then((res) => res.json())
+      .then((data) => { if (data?.success) setJoinLinks(data.links || {}); })
+      .catch(() => {});
+  }, [view]);
+
+  // For an editor opened before the links arrived.
+  useEffect(() => {
+    const link = editingEvent ? joinLinks[editingEvent.id] : '';
+    if (link) setFormData((prev) => (prev.id === editingEvent!.id && !prev.address ? { ...prev, address: link } : prev));
+  }, [joinLinks, editingEvent]);
+
+  const withJoinLink = (event: ClinicEvent): ClinicEvent =>
+    !event.address && joinLinks[event.id] ? { ...event, address: joinLinks[event.id] } : event;
   const [geoStatus, setGeoStatus] = useState<'' | 'looking' | 'ok' | 'none' | 'error'>('');
 
   /**
@@ -1239,7 +1265,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   };
 
   const handleEditEvent = (event: ClinicEvent) => {
-    setFormData({ ...event });
+    setFormData({ ...withJoinLink(event) });
     setEditingEvent(event);
     setEventFormat(
       event.isVirtual === true || (event.isVirtual === undefined && event.locationTBD !== true && (!event.address || isJoinLink(event.address)))
@@ -1255,7 +1281,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
   const handleDuplicateEvent = (event: ClinicEvent) => {
     const newId = `event-${Date.now()}`;
     setFormData({
-      ...event,
+      ...withJoinLink(event),
       id: newId,
       title: event.title + ' (Copy)',
       createdAt: new Date().toISOString(),

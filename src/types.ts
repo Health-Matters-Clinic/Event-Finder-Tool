@@ -62,6 +62,13 @@ export interface ClinicEvent {
   // reverted to in-person the moment anything put an address back on the record.
   isVirtual?: boolean;
   /**
+   * An online event whose join link the public feed leaves out. The link arrives
+   * with the confirmation, and `address` is blank until then.
+   */
+  hasJoinLink?: boolean;
+  /** "Zoom", "Google Meet" and so on, for naming a link that is not shown yet. */
+  joinPlatform?: string;
+  /**
    * Last day of a run of days, as YYYY-MM-DD. Absent for a single-day event.
    * A three-day training was previously one `date`, so it vanished from the
    * listing after day one and its schema claimed it was over.
