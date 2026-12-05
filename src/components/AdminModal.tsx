@@ -4,6 +4,7 @@ import { Button } from './Button';
 import { ClinicEvent, EventSession, Language } from '../types';
 import { STORAGE_KEYS, GOOGLE_APPS_SCRIPT_URL, PORTAL_API_URL, hashPasscode, postGasJson, AdBanner } from '../config';
 import { isJoinLink, joinPlatform } from '../utils/virtualAddress';
+import { MAX_REPEAT_COUNT, RepeatRule, addDays, daysBetween as isoDaysBetween, longDate, repeatDates, repeatLabel } from '../utils/recurrence';
 
 interface AdminModalProps {
   lang: Language;
@@ -290,6 +291,18 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     }
   };
   const [sessions, setSessions] = useState<EventSession[]>([]);
+  // Repeat: only offered when adding an event, never when editing one that exists.
+  // Each date becomes its own event; `repeatSkip` holds dates the admin unticked.
+  const [repeatRule, setRepeatRule] = useState<RepeatRule>('none');
+  const [repeatCount, setRepeatCount] = useState(4);
+  const [repeatSkip, setRepeatSkip] = useState<string[]>([]);
+  const [repeatProgress, setRepeatProgress] = useState('');
+  const resetRepeat = () => {
+    setRepeatRule('none');
+    setRepeatCount(4);
+    setRepeatSkip([]);
+    setRepeatProgress('');
+  };
   const [importText, setImportText] = useState('');
   const [showImport, setShowImport] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -1235,6 +1248,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
     setEditingEvent(null);
     setEventFormat('in-person');
     setSessions([]);
+    resetRepeat();
     setView('edit');
   };
 
@@ -1249,6 +1263,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           : 'in-person',
     );
     setSessions(event.sessions || []);
+    resetRepeat();
     setView('edit');
   };
 
@@ -1269,6 +1284,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({
           : 'in-person',
     );
     setSessions(event.sessions ? event.sessions.map((s) => ({ ...s, id: `s-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` })) : []);
+    resetRepeat();
     setView('edit');
   };
 
@@ -1376,19 +1392,76 @@ export const AdminModal: React.FC<AdminModalProps> = ({
       return;
     }
 
+    // Repeat: one event per date, all saved from this one form. Each is an ordinary event
+    // with its own id, so its flyer, description and RSVPs can be changed on their own
+    // afterwards. The ids are built from this form's id, so saving the same form again
+    // after a failure overwrites what already saved instead of adding a second set.
+    const repeating = !editingEvent && repeatRule !== 'none';
+    const planned = repeating
+      ? repeatDates(eventToSave.date, repeatRule, repeatCount).filter((d, i) => i === 0 || !repeatSkip.includes(d))
+      : [eventToSave.date];
+    const span = eventToSave.endDate ? isoDaysBetween(eventToSave.date, eventToSave.endDate) : 0;
+    const batch: ClinicEvent[] = planned.map((d, i) =>
+      i === 0
+        ? eventToSave
+        : {
+            ...eventToSave,
+            id: `${eventToSave.id}-r${i}`,
+            date: d,
+            dateDisplay: longDate(d),
+            endDate: span > 0 ? addDays(d, span) : undefined,
+            sessions: eventToSave.sessions?.map((s, n) => ({
+              ...s,
+              id: `${s.id}-r${i}-${n}`,
+              rsvpCount: undefined,
+              waitlistCount: undefined,
+            })),
+          },
+    );
+
+    const saved: ClinicEvent[] = [];
     try {
-      await saveEventToBackend(eventToSave);
+      for (const ev of batch) {
+        if (batch.length > 1) {
+          setRepeatProgress(
+            lang === 'es' ? `Guardando ${saved.length + 1} de ${batch.length}` : `Saving ${saved.length + 1} of ${batch.length}`,
+          );
+        }
+        await saveEventToBackend(ev);
+        saved.push(ev);
+      }
     } catch (error) {
       console.error('Backend save failed:', error);
-      failSave(lang === 'es' ? 'Error al guardar' : `Save failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      const reason = error instanceof Error ? error.message : 'Unknown error';
+      if (saved.length > 0) {
+        // Show what did save, so the list matches the server, and keep the form open.
+        const byId = new Map<string, ClinicEvent>(events.map((e): [string, ClinicEvent] => [e.id, e]));
+        saved.forEach((e) => byId.set(e.id, e));
+        const partial = Array.from(byId.values());
+        onEventsUpdate(partial);
+        localStorage.setItem(STORAGE_KEYS.EVENTS_CACHE, JSON.stringify(partial));
+      }
+      setRepeatProgress('');
+      failSave(
+        saved.length > 0
+          ? lang === 'es'
+            ? `Se guardaron ${saved.length} de ${batch.length}. Falló: ${reason}. Presiona Guardar otra vez para terminar; no se duplican.`
+            : `Saved ${saved.length} of ${batch.length}. Stopped with: ${reason}. Press Save again to finish. The ones already saved are not duplicated.`
+          : lang === 'es'
+            ? 'Error al guardar'
+            : `Save failed: ${reason}`,
+      );
       return;
     }
+    setRepeatProgress('');
 
     let updated: ClinicEvent[];
     if (editingEvent) {
       updated = events.map((e) => (e.id === editingEvent.id ? eventToSave : e));
     } else {
-      updated = [...events, eventToSave];
+      const byId = new Map<string, ClinicEvent>(events.map((e): [string, ClinicEvent] => [e.id, e]));
+      saved.forEach((e) => byId.set(e.id, e));
+      updated = Array.from(byId.values());
     }
 
     const safeUpdated = updated;
@@ -2386,6 +2459,90 @@ export const AdminModal: React.FC<AdminModalProps> = ({
                     />
                   </div>
 
+                  {/* Repeat. Offered only when adding an event. Every date becomes its own
+                      event, so each can get its own flyer and description afterwards, and
+                      each shows as its own card with a Repeats badge. */}
+                  {!editingEvent && (
+                    <div className="sm:col-span-2 rounded-xl border border-gray-200 bg-gray-50 p-4">
+                      <label className={labelCls} htmlFor="repeat-rule">
+                        {lang === 'es' ? 'Repetir' : 'Repeat'}
+                      </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <select
+                          id="repeat-rule"
+                          value={repeatRule}
+                          onChange={(e) => {
+                            setRepeatRule(e.target.value as RepeatRule);
+                            setRepeatSkip([]);
+                          }}
+                          className={inputCls}
+                        >
+                          {(['none', 'weekly', 'biweekly', 'monthly-weekday', 'monthly-last', 'monthly-date'] as RepeatRule[]).map((r) => (
+                            <option key={r} value={r}>{repeatLabel(formData.date, r, lang)}</option>
+                          ))}
+                        </select>
+                        {repeatRule !== 'none' && (
+                          <div>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={2}
+                              max={MAX_REPEAT_COUNT}
+                              value={repeatCount}
+                              aria-label={lang === 'es' ? 'Cantidad de fechas' : 'Number of dates'}
+                              onChange={(e) => {
+                                const n = Math.floor(Number(e.target.value));
+                                setRepeatCount(Number.isFinite(n) ? Math.max(2, Math.min(n, MAX_REPEAT_COUNT)) : 2);
+                                setRepeatSkip([]);
+                              }}
+                              className={inputCls}
+                            />
+                            <p className="text-xs mt-1.5 text-gray-500">
+                              {lang === 'es'
+                                ? `Total de fechas, incluida la primera (maximo ${MAX_REPEAT_COUNT}).`
+                                : `Total dates, including the first (up to ${MAX_REPEAT_COUNT}).`}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                      {repeatRule !== 'none' && formData.date && (
+                        <div className="mt-3">
+                          <p className="text-xs font-semibold text-gray-600 mb-2">
+                            {lang === 'es'
+                              ? 'Desmarca una fecha para omitirla. Cada fecha sera su propio evento.'
+                              : 'Untick a date to skip it. Each date becomes its own event.'}
+                          </p>
+                          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {repeatDates(formData.date, repeatRule, repeatCount).map((d, i) => {
+                              const skipped = i > 0 && repeatSkip.includes(d);
+                              return (
+                                <li key={d}>
+                                  <label className="flex items-center gap-2 text-sm text-gray-800">
+                                    <input
+                                      type="checkbox"
+                                      checked={!skipped}
+                                      disabled={i === 0}
+                                      onChange={() =>
+                                        setRepeatSkip((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]))
+                                      }
+                                    />
+                                    <span className={skipped ? 'line-through text-gray-400' : ''}>{longDate(d)}</span>
+                                  </label>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                          <p className="text-xs mt-2 font-semibold text-gray-700">
+                            {(() => {
+                              const n = repeatDates(formData.date, repeatRule, repeatCount).filter((d, i) => i === 0 || !repeatSkip.includes(d)).length;
+                              return lang === 'es' ? `Se crearan ${n} eventos.` : `This will create ${n} events.`;
+                            })()}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Date Display */}
                   <div className="sm:col-span-2">
                     <label className={labelCls}>
@@ -3118,11 +3275,15 @@ export const AdminModal: React.FC<AdminModalProps> = ({
               <div className="flex gap-3 pt-2 sticky bottom-0 bg-white pb-1">
                 <Button type="submit" className="h-12 flex-1 justify-center" disabled={isSaving}>
                   {isSaving
-                    ? '...'
+                    ? repeatProgress || '...'
                     : editingEvent
                     ? lang === 'es'
                       ? 'Guardar Cambios'
                       : 'Save Changes'
+                    : repeatRule !== 'none'
+                    ? lang === 'es'
+                      ? 'Crear Eventos'
+                      : 'Create Events'
                     : lang === 'es'
                     ? 'Crear Evento'
                     : 'Create Event'}
