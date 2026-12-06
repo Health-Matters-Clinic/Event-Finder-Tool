@@ -231,13 +231,14 @@ function doGet(e) {
   }
 
   // ===== EVENT ACTIONS (return JSON) =====
+  // Both answer the public, so both leave out the join links people sign up for.
   if (action === 'getEvents') {
-    return ContentService.createTextOutput(JSON.stringify(getEvents()))
+    return ContentService.createTextOutput(JSON.stringify(withoutJoinLinks(getEvents())))
       .setMimeType(ContentService.MimeType.JSON);
   }
 
   if (action === 'getEvent') {
-    return ContentService.createTextOutput(JSON.stringify(getEvent(p.id)))
+    return ContentService.createTextOutput(JSON.stringify(withoutJoinLinks(getEvent(p.id))))
       .setMimeType(ContentService.MimeType.JSON);
   }
 
@@ -1186,6 +1187,37 @@ function resolveRsvpMode(ev) {
     mode = String((ev && ev.websiteUrl) || '').trim() ? 'external' : 'hmc';
   }
   return mode;
+}
+
+/**
+ * An event as the public may see it. The join link of an online event HMC takes RSVPs
+ * for goes out in the confirmation email, not in a feed anyone can read. Open invites
+ * and events the host registers keep theirs. Identical to the portal's rule.
+ */
+function withoutJoinLink(ev) {
+  if (!ev || ev.isVirtual === false || String(ev.isVirtual).toLowerCase() === 'false') return ev;
+  var mode = resolveRsvpMode(ev);
+  if ((mode !== 'hmc' && mode !== 'hmc-for-partner') || !isJoinLink(ev.address)) return ev;
+  var link = String(ev.address).trim();
+  var out = {};
+  for (var key in ev) {
+    out[key] = typeof ev[key] === 'string' ? ev[key].split(link).join('') : ev[key];
+  }
+  out.address = '';
+  out.isVirtual = true;
+  out.hasJoinLink = true;
+  out.joinPlatform = joinPlatformName(link);
+  return out;
+}
+
+/** Applies withoutJoinLink to whichever shape getEvents or getEvent returned. */
+function withoutJoinLinks(result) {
+  if (!result) return result;
+  var out = {};
+  for (var key in result) out[key] = result[key];
+  if (out.events) out.events = out.events.map(withoutJoinLink);
+  if (out.event) out.event = withoutJoinLink(out.event);
+  return out;
 }
 
 /**

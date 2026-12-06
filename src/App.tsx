@@ -95,6 +95,12 @@ const isVirtualEvent = (e: { isVirtual?: boolean; address?: string }): boolean =
 const joinLinkOf = (e: { isVirtual?: boolean; address?: string }): string =>
   isVirtualEvent(e) && isJoinLink(e.address) ? (e.address as string).trim() : '';
 
+/** How an online event reads before its link has been given out. */
+const hiddenLinkLabel = (platform: string | undefined, lang: 'en' | 'es'): string => {
+  if (lang === 'es') return platform ? `En línea por ${platform}` : 'En línea';
+  return platform ? `Online on ${platform}` : 'Online';
+};
+
 /** Street line plus city, so the modal shows a full address rather than a fragment. */
 const fullAddress = (e: { address?: string; city?: string }): string => {
   const parts = [e.address, e.city].map((x) => (x || '').trim()).filter(Boolean);
@@ -1328,10 +1334,12 @@ const App: React.FC = () => {
                           .filter(Boolean).join(' \u00b7 ')
                       : joinLinkOf(selectedEvent)
                         ? onlineLabel(selectedEvent.address, lang)
-                        : fullAddress(selectedEvent) || (lang === 'es' ? 'Evento Virtual' : 'Virtual Event')}
+                        : selectedEvent.hasJoinLink
+                          ? hiddenLinkLabel(selectedEvent.joinPlatform, lang)
+                          : fullAddress(selectedEvent) || (lang === 'es' ? 'Evento Virtual' : 'Virtual Event')}
                   </p>
-                  {joinLinkOf(selectedEvent) && (
-                    resolveRsvpMode(selectedEvent) === 'none' ? (
+                  {(joinLinkOf(selectedEvent) || selectedEvent.hasJoinLink) && (
+                    joinLinkOf(selectedEvent) && resolveRsvpMode(selectedEvent) === 'none' ? (
                       // An open invite has no sign-up to put the link behind.
                       <a
                         href={joinLinkOf(selectedEvent)}
@@ -1484,7 +1492,7 @@ const App: React.FC = () => {
                       description: selectedEvent.description,
                       location: joinLinkOf(selectedEvent)
                         ? (resolveRsvpMode(selectedEvent) === 'none' ? joinLinkOf(selectedEvent) : 'Online')
-                        : fullAddress(selectedEvent) || 'Online',
+                        : selectedEvent.hasJoinLink ? 'Online' : fullAddress(selectedEvent) || 'Online',
                     })}
                   >
                     {lang === 'es' ? 'Calendario' : 'Calendar'}

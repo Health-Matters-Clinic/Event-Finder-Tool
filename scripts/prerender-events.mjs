@@ -29,6 +29,11 @@ function startISO(e) {
   return `${e.date}T${String(h).padStart(2,'0')}:${m[2] || '00'}:00-07:00`;
 }
 
+// These pages are public and indexed, so a web address in the address field (a meeting
+// link) is never printed on them. The app and the confirmation email handle joining.
+const isWebAddress = (v) => /^\s*https?:\/\//i.test(String(v || ''));
+const isOnline = (e) => e.isVirtual === true || e.hasJoinLink === true || isWebAddress(e.address);
+
 function schema(e) {
   const url = `${ORIGIN}/event/${slug(e)}/`;
   const s = {
@@ -44,7 +49,10 @@ function schema(e) {
   const start = startISO(e);
   if (start) s.startDate = start;
   if (e.flyerUrl) s.image = e.flyerUrl;
-  if (e.location || e.address) {
+  if (isOnline(e)) {
+    s.eventAttendanceMode = 'https://schema.org/OnlineEventAttendanceMode';
+    s.location = { '@type':'VirtualLocation', url };
+  } else if (e.location || e.address) {
     s.location = { '@type':'Place', name: e.location || e.city,
       address: { '@type':'PostalAddress', streetAddress: e.address || undefined,
         addressLocality: e.city || undefined, addressRegion:'CA', addressCountry:'US' } };
@@ -83,7 +91,7 @@ img{max-width:100%;border-radius:12px;margin:24px 0}
 <body>
 <main>
 <h1>${esc(e.title)}</h1>
-<p class="meta">${esc(e.dateDisplay || e.date || '')}${e.time ? ` &middot; ${esc(e.time)}` : ''}<br>${esc(e.location || '')}${e.address ? `<br>${esc(e.address)}` : ''}</p>
+<p class="meta">${esc(e.dateDisplay || e.date || '')}${e.time ? ` &middot; ${esc(e.time)}` : ''}<br>${isOnline(e) ? 'Online' : `${esc(e.location || '')}${e.address ? `<br>${esc(e.address)}` : ''}`}</p>
 <p>${esc(desc)}</p>
 <p>Hosted by Health Matters Clinic. Free and open to the community.</p>
 ${e.flyerUrl ? `<img src="${esc(e.flyerUrl)}" alt="${esc(e.title)} flyer">` : ''}
