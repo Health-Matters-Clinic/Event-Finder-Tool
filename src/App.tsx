@@ -542,6 +542,31 @@ const App: React.FC = () => {
         console.warn('Portal events fetch failed:', e.name === 'AbortError' ? 'timed out' : e.message);
       }
 
+      // The portal did not answer. Before settling for a short cached or bundled list, try the
+      // copy of the full public feed that ships with this site (public/events-snapshot.json).
+      // It is only used when it has more events than what this browser already has, so a
+      // visitor with a fresher cache never goes backwards.
+      try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 8000);
+        const response = await fetch('/events-snapshot.json', { signal: controller.signal, cache: 'no-cache' });
+        clearTimeout(tid);
+        if (response.ok) {
+          const snapshot = await response.json();
+          if (Array.isArray(snapshot) && snapshot.length > 0) {
+            const have = new Set<string>();
+            try {
+              const cached = localStorage.getItem(STORAGE_KEYS.EVENTS_CACHE);
+              if (cached) mergeWithBundledEvents(JSON.parse(cached)).forEach((e) => have.add(e.id));
+            } catch { /* ignore */ }
+            const fresh = mergeWithBundledEvents(snapshot);
+            if (fresh.length > have.size && applyEvents(fresh)) return;
+          }
+        }
+      } catch (e: any) {
+        console.warn('Events snapshot fetch failed:', e.name === 'AbortError' ? 'timed out' : e.message);
+      }
+
       // If the backend failed and there is no cache, fall back to the bundled list.
       if (isMounted) {
         setEvents(prev => prev.length > 0 ? prev : EVENTS);
