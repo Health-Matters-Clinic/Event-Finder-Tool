@@ -15,13 +15,13 @@
 (function () {
   'use strict';
   var ENABLED = true;
-  // Monday, December 7, 2026, 10:00 AM Pacific (PST, UTC-8).
-  var END_AT = Date.parse('2026-12-07T18:00:00Z');
+  // Wednesday, December 9, 2026, 10:00 AM Pacific (PST, UTC-8).
+  var END_AT = Date.parse('2026-12-09T18:00:00Z');
   var LABEL = 'Scheduled maintenance:';
-  var MESSAGE = 'We are under maintenance until Monday, December 7, at 10:00 AM Pacific.';
+  var MESSAGE = 'We are under maintenance until Wednesday, December 9, at 10:00 AM Pacific.';
   var DETAIL = 'Some tools and features may not be working. Thank you for your patience.';
   var NOTICE_API = 'https://volunteer.healthmatters.clinic/api/public/site-notice';
-  var KEY = 'hmc-maintenance-dismissed-2026-12-05';
+  var KEY = 'hmc-maintenance-dismissed-2026-12-07';
   var BLUE = '#233DFF';
 
   var script = document.currentScript;
