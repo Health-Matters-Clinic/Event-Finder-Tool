@@ -4,11 +4,60 @@ import { AdBanner } from '../config';
 interface AdBannerProps {
   banners: AdBanner[];
   className?: string;
+  // Which banner this slot opens on. Every slot on the page rotates through the same list,
+  // so without an offset they all showed the same ad at the same moment. App.tsx passes a
+  // different number per slot, which keeps neighbouring slots on different ads.
+  startIndex?: number;
 }
 
-const AdBannerComponent: React.FC<AdBannerProps> = ({ banners, className = '' }) => {
+// A banner that links to a YouTube video opens it in a modal instead of sending the visitor
+// away from the map. Returns the video id, or null for any other link.
+function youtubeId(url: string): string | null {
+  const m = url.match(/^https?:\/\/(?:www\.)?(?:youtu\.be\/|youtube\.com\/watch\?v=|youtube\.com\/shorts\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+const VideoModal: React.FC<{ videoId: string; title: string; onClose: () => void }> = ({ videoId, title, onClose }) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={onClose}
+      style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(10,10,10,0.78)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', lineHeight: 'normal' }}
+    >
+      <div onClick={e => e.stopPropagation()} style={{ position: 'relative', width: '100%', maxWidth: '880px' }}>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close video"
+          style={{ position: 'absolute', top: '-40px', right: 0, background: 'transparent', border: 'none', color: '#fff', fontSize: '28px', cursor: 'pointer', lineHeight: 1 }}
+        >
+          &times;
+        </button>
+        <div style={{ position: 'relative', paddingBottom: '56.25%', height: 0, background: '#000', borderRadius: '12px', overflow: 'hidden' }}>
+          <iframe
+            src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1`}
+            title={title}
+            allow="autoplay; encrypted-media; picture-in-picture"
+            allowFullScreen
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const AdBannerComponent: React.FC<AdBannerProps> = ({ banners, className = '', startIndex = 0 }) => {
   const activeBanners = banners.filter(b => b.isActive);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(startIndex);
+  const [openVideo, setOpenVideo] = useState<{ id: string; title: string } | null>(null);
   const [visible, setVisible] = useState(true);
   // Track which banner indices have broken images
   const [erroredIndices, setErroredIndices] = useState<Set<number>>(new Set());
@@ -56,7 +105,7 @@ const AdBannerComponent: React.FC<AdBannerProps> = ({ banners, className = '' })
 
   // Reset state when banners prop changes
   useEffect(() => {
-    setCurrentIndex(0);
+    setCurrentIndex(activeBanners.length > 0 ? startIndex % activeBanners.length : 0);
     setErroredIndices(new Set());
     setVisible(true);
   }, [banners]);
@@ -66,9 +115,12 @@ const AdBannerComponent: React.FC<AdBannerProps> = ({ banners, className = '' })
   if (erroredIndices.size >= activeBanners.length) return null;
 
   // If the current banner has errored, skip to a valid one
-  const displayIndex = erroredIndices.has(currentIndex)
-    ? (advanceToNextValid(currentIndex, activeBanners.length, erroredIndices) ?? currentIndex)
-    : currentIndex;
+  // startIndex can be larger than the list (slot 5 of a 3-ad rotation), so wrap it here
+  // rather than trusting the state, which is only reset after the first render.
+  const wrappedIndex = currentIndex % activeBanners.length;
+  const displayIndex = erroredIndices.has(wrappedIndex)
+    ? (advanceToNextValid(wrappedIndex, activeBanners.length, erroredIndices) ?? wrappedIndex)
+    : wrappedIndex;
 
   const banner = activeBanners[displayIndex];
 
@@ -103,6 +155,10 @@ const AdBannerComponent: React.FC<AdBannerProps> = ({ banners, className = '' })
           rel="noopener noreferrer"
           aria-label={banner.altText}
           style={{ display: 'inline-block' }}
+          onClick={(e) => {
+            const id = youtubeId(banner.linkUrl);
+            if (id) { e.preventDefault(); setOpenVideo({ id, title: banner.altText || 'Video' }); }
+          }}
         >
           <img
             key={`${displayIndex}-${isMobile ? 'm' : 'd'}`}
@@ -187,6 +243,7 @@ const AdBannerComponent: React.FC<AdBannerProps> = ({ banners, className = '' })
         </div>
       )}
       <p style={{ fontSize: '9px', color: '#9ca3af', margin: '8px 0 0', letterSpacing: '0.05em', textTransform: 'uppercase' }}>Sponsored</p>
+      {openVideo && <VideoModal videoId={openVideo.id} title={openVideo.title} onClose={() => setOpenVideo(null)} />}
     </div>
   );
 };

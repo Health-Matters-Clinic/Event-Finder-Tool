@@ -1715,7 +1715,7 @@ const App: React.FC = () => {
           </div>
 
           <div className="px-4 sm:px-4 pt-3 pb-1 bg-white">
-            <AdBannerComponent banners={adBanners} />
+            <AdBannerComponent banners={adBanners} startIndex={0} />
           </div>
 
           <div className="flex-1 overflow-y-auto no-scrollbar p-4 sm:p-4 space-y-3 bg-white">
@@ -1832,7 +1832,7 @@ const App: React.FC = () => {
                 if ((index + 1) % 6 === 0 && index < filteredEvents.length - 1) {
                   acc.push(
                     <div key={`ad-${index}`} style={{ margin: '4px 0' }}>
-                      <AdBannerComponent banners={adBanners} />
+                      <AdBannerComponent banners={adBanners} startIndex={(index + 1) / 6} />
                     </div>
                   );
                 }
