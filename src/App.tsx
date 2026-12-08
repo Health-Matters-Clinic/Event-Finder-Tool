@@ -64,7 +64,20 @@ const spansMonth = (e: { date: string; endDate?: string }, mm: string): boolean 
 };
 
 /** "September 14 to 18, 2026", or the plain display string for a single day. */
-const dateRangeDisplay = (e: ClinicEvent): string => {
+const dateRangeDisplay = (e: ClinicEvent, lang: Language = 'en'): string => {
+  // The stored display string is English ("Tuesday, December 8, 2026"). In Spanish, build it
+  // again from the ISO date so the weekday and month are Spanish too. Dates are formatted in
+  // UTC at noon so a visitor's own time zone cannot move them to the day before.
+  if (lang === 'es' && /^\d{4}-\d{2}-\d{2}/.test(e.date || '')) {
+    const es = (d: string, opts: Intl.DateTimeFormatOptions) => {
+      try { return new Date(`${d.split('T')[0]}T12:00:00Z`).toLocaleDateString('es-US', { ...opts, timeZone: 'UTC' }); }
+      catch { return d; }
+    };
+    const first = e.date.split('T')[0];
+    const last = isMultiDay(e) ? lastDayOf(e).split('T')[0] : first;
+    if (first === last) return es(first, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    return `${es(first, { month: 'long', day: 'numeric' })} al ${es(last, { month: 'long', day: 'numeric', year: 'numeric' })}`;
+  }
   if (!isMultiDay(e)) return e.dateDisplay;
   const fmt = (d: string, opts: Intl.DateTimeFormatOptions) => {
     try { return new Date(`${d.split('T')[0]}T12:00:00Z`).toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' }); }
@@ -915,7 +928,7 @@ const App: React.FC = () => {
   const handleShare = async () => {
     if (!selectedEvent) return;
     const eventTitle = translateEventTitle(selectedEvent.title, lang, selectedEvent);
-    const shareText = `${eventTitle} - ${dateRangeDisplay(selectedEvent)}${selectedEvent.address && !joinLinkOf(selectedEvent) ? ` @ ${selectedEvent.address}` : ''}`;
+    const shareText = `${eventTitle} - ${dateRangeDisplay(selectedEvent, lang)}${selectedEvent.address && !joinLinkOf(selectedEvent) ? ` @ ${selectedEvent.address}` : ''}`;
 
     // Create event-specific share URL, always use event ID for reliable deep linking
     const shareUrl = `${PUBLIC_EVENTFINDER_URL}?event=${encodeURIComponent(selectedEvent.id)}&rsvp=true${referralCode ? `&ref=${encodeURIComponent(referralCode)}` : ''}`;
@@ -1290,7 +1303,7 @@ const App: React.FC = () => {
                     {lang === 'es' ? 'Cuando' : 'When'}
                   </label>
                   <p className="text-base font-bold text-gray-900 leading-snug">
-                    {dateRangeDisplay(selectedEvent)}
+                    {dateRangeDisplay(selectedEvent, lang)}
                     <br />
                     {selectedEvent.time}
                     {isMultiDay(selectedEvent) && selectedEvent.time && (
@@ -1715,7 +1728,7 @@ const App: React.FC = () => {
           </div>
 
           <div className="px-4 sm:px-4 pt-3 pb-1 bg-white">
-            <AdBannerComponent banners={adBanners} startIndex={0} />
+            <AdBannerComponent banners={adBanners} slot={0} label={t.sponsored} />
           </div>
 
           <div className="flex-1 overflow-y-auto no-scrollbar p-4 sm:p-4 space-y-3 bg-white">
@@ -1756,7 +1769,7 @@ const App: React.FC = () => {
                         className="text-[10px] font-semibold uppercase tracking-wide"
                         style={{ color: PROGRAM_COLORS[event.program] || PROGRAM_COLORS.default }}
                       >
-                        {dateRangeDisplay(event)}
+                        {dateRangeDisplay(event, lang)}
                       </span>
                     </div>
                     {event.isPromoted && (
@@ -1832,7 +1845,7 @@ const App: React.FC = () => {
                 if ((index + 1) % 6 === 0 && index < filteredEvents.length - 1) {
                   acc.push(
                     <div key={`ad-${index}`} style={{ margin: '4px 0' }}>
-                      <AdBannerComponent banners={adBanners} startIndex={(index + 1) / 6} />
+                      <AdBannerComponent banners={adBanners} slot={(index + 1) / 6} label={t.sponsored} />
                     </div>
                   );
                 }
