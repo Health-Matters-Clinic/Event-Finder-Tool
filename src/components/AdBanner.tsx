@@ -4,10 +4,12 @@ import { AdBanner } from '../config';
 interface AdBannerProps {
   banners: AdBanner[];
   className?: string;
-  // Which banner this slot opens on. Every slot on the page rotates through the same list,
-  // so without an offset they all showed the same ad at the same moment. App.tsx passes a
-  // different number per slot, which keeps neighbouring slots on different ads.
-  startIndex?: number;
+  // Which slot on the page this is, counting from 0 at the top. Each slot shows one fixed
+  // ad (no rotation, no dots) and the slots walk down the active list, so the ad changes
+  // as the visitor scrolls: slot 0 is the first ad, slot 1 the second, and so on.
+  slot?: number;
+  // The word under the ad, in the visitor's language.
+  label?: string;
 }
 
 // A banner that links to a YouTube video opens it in a modal instead of sending the visitor
@@ -15,6 +17,26 @@ interface AdBannerProps {
 function youtubeId(url: string): string | null {
   const m = url.match(/^https?:\/\/(?:www\.)?(?:youtu\.be\/|youtube\.com\/watch\?v=|youtube\.com\/shorts\/)([A-Za-z0-9_-]{11})/);
   return m ? m[1] : null;
+}
+
+// Ad performance goes to Google Analytics the same way rsvp_external_click does. gtag is
+// loaded with Consent Mode, so nothing is stored for visitors who have not agreed.
+function trackAd(name: 'ad_impression' | 'ad_click', banner: AdBanner, slot: number): void {
+  try {
+    const g = (window as any).gtag;
+    if (!g) return;
+    let host = '';
+    try { host = new URL(banner.linkUrl).hostname; } catch { host = ''; }
+    g('event', name, {
+      ad_id: banner.id,
+      ad_name: (banner.altText || '').slice(0, 80),
+      ad_slot: slot,
+      destination_host: host,
+      destination_url: (banner.linkUrl || '').slice(0, 100),
+    });
+  } catch {
+    // Analytics must never break the ad.
+  }
 }
 
 const VideoModal: React.FC<{ videoId: string; title: string; onClose: () => void }> = ({ videoId, title, onClose }) => {
@@ -54,100 +76,80 @@ const VideoModal: React.FC<{ videoId: string; title: string; onClose: () => void
   );
 };
 
-const AdBannerComponent: React.FC<AdBannerProps> = ({ banners, className = '', startIndex = 0 }) => {
+const AdBannerComponent: React.FC<AdBannerProps> = ({ banners, className = '', slot = 0, label = 'Sponsored' }) => {
   const activeBanners = banners.filter(b => b.isActive);
-  const [currentIndex, setCurrentIndex] = useState(startIndex);
-  const [openVideo, setOpenVideo] = useState<{ id: string; title: string } | null>(null);
-  const [visible, setVisible] = useState(true);
-  // Track which banner indices have broken images
+  // Indices of banners whose image failed to load, so a slot can fall through to the next ad.
   const [erroredIndices, setErroredIndices] = useState<Set<number>>(new Set());
-  // Responsive: track whether we are in mobile viewport
+  const [openVideo, setOpenVideo] = useState<{ id: string; title: string } | null>(null);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const seen = useRef<string>('');
+
   useEffect(() => {
     const handler = () => setIsMobile(window.innerWidth < 768);
     window.addEventListener('resize', handler);
     return () => window.removeEventListener('resize', handler);
   }, []);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const hovered = useRef(false);
 
-  // Advance to the next banner that hasn't errored; returns true if we found one
-  const advanceToNextValid = (fromIndex: number, total: number, errored: Set<number>): number | null => {
-    for (let i = 1; i < total; i++) {
-      const next = (fromIndex + i) % total;
-      if (!errored.has(next)) return next;
+  // A new banner list starts over.
+  useEffect(() => { setErroredIndices(new Set()); }, [banners]);
+
+  // This slot's ad: slot N takes the Nth active ad, wrapping around. If that ad's image is
+  // broken, walk forward to the next one that loads.
+  const total = activeBanners.length;
+  let displayIndex = -1;
+  if (total > 0) {
+    for (let step = 0; step < total; step++) {
+      const candidate = (slot + step) % total;
+      if (!erroredIndices.has(candidate)) { displayIndex = candidate; break; }
     }
-    return null; // all errored
-  };
+  }
+  const banner = displayIndex >= 0 ? activeBanners[displayIndex] : null;
 
-  const rotateBanner = () => {
-    if (hovered.current || activeBanners.length <= 1) return;
-    setVisible(false);
-    setTimeout(() => {
-      setCurrentIndex(i => {
-        // Skip errored banners during rotation
-        for (let step = 1; step < activeBanners.length; step++) {
-          const next = (i + step) % activeBanners.length;
-          if (!erroredIndices.has(next)) return next;
-        }
-        return i; // all errored, stay
-      });
-      setVisible(true);
-    }, 300);
-  };
-
+  // One impression per ad per slot, counted when at least half of it is on screen.
   useEffect(() => {
-    if (activeBanners.length <= 1) return;
-    intervalRef.current = setInterval(rotateBanner, 7000);
-    return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeBanners.length, erroredIndices]);
+    const el = wrapRef.current;
+    if (!el || !banner || typeof IntersectionObserver === 'undefined') return;
+    const key = `${banner.id}:${slot}`;
+    if (seen.current === key) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some(e => e.isIntersecting && e.intersectionRatio >= 0.5)) {
+        seen.current = key;
+        trackAd('ad_impression', banner, slot);
+        io.disconnect();
+      }
+    }, { threshold: [0.5] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [banner?.id, slot]);
 
-  // Reset state when banners prop changes
-  useEffect(() => {
-    setCurrentIndex(activeBanners.length > 0 ? startIndex % activeBanners.length : 0);
-    setErroredIndices(new Set());
-    setVisible(true);
-  }, [banners]);
+  if (!banner) return null;
 
-  // Hide entirely if no banners or all images errored
-  if (activeBanners.length === 0) return null;
-  if (erroredIndices.size >= activeBanners.length) return null;
-
-  // If the current banner has errored, skip to a valid one
-  // startIndex can be larger than the list (slot 5 of a 3-ad rotation), so wrap it here
-  // rather than trusting the state, which is only reset after the first render.
-  const wrappedIndex = currentIndex % activeBanners.length;
-  const displayIndex = erroredIndices.has(wrappedIndex)
-    ? (advanceToNextValid(wrappedIndex, activeBanners.length, erroredIndices) ?? wrappedIndex)
-    : wrappedIndex;
-
-  const banner = activeBanners[displayIndex];
-
-  // Non-errored banners for dot nav
-  const visibleBanners = activeBanners.filter((_, i) => !erroredIndices.has(i));
-
-  // Pick the correct image source and dimensions based on viewport.
-  //
-  // objectFit matters most when no mobile image was supplied. Width and height are both
-  // pinned here, so without it the browser stretches whatever it is given to fill the
-  // box: a 728x90 leaderboard forced into the 320x50 mobile slot came out squeezed about
-  // a fifth narrower than it was drawn, which on a banner that is mostly lettering reads
-  // as a condensed, slightly wrong typeface. 'contain' keeps the proportions and
-  // letterboxes the difference instead, so skipping the mobile upload is the graceful
-  // fallback the form already promises it is.
+  // objectFit 'contain' keeps the proportions of whatever was uploaded and letterboxes the
+  // difference, so a banner made at another size is never stretched.
   const imgSrc = isMobile && banner.mobileImageUrl ? banner.mobileImageUrl : banner.imageUrl;
   const imgStyle = isMobile
     ? { maxWidth: '320px', height: '50px', width: '100%', objectFit: 'contain' as const, display: 'block' as const }
     : { maxWidth: '728px', height: '90px', width: '100%', objectFit: 'contain' as const, display: 'block' as const };
 
+  const img = (
+    <img
+      key={`${displayIndex}-${isMobile ? 'm' : 'd'}`}
+      src={imgSrc}
+      alt={banner.altText}
+      style={{ borderRadius: '4px', ...imgStyle }}
+      onError={() => {
+        setErroredIndices(prev => {
+          const next = new Set<number>(prev);
+          next.add(displayIndex);
+          return next;
+        });
+      }}
+    />
+  );
+
   return (
-    <div
-      className={`ad-banner-wrap ${className}`}
-      onMouseEnter={() => { hovered.current = true; }}
-      onMouseLeave={() => { hovered.current = false; }}
-      style={{ textAlign: 'center', lineHeight: 0 }}
-    >
+    <div ref={wrapRef} className={`ad-banner-wrap ${className}`} style={{ textAlign: 'center', lineHeight: 0 }}>
       {banner.linkUrl ? (
         <a
           href={banner.linkUrl}
@@ -156,93 +158,15 @@ const AdBannerComponent: React.FC<AdBannerProps> = ({ banners, className = '', s
           aria-label={banner.altText}
           style={{ display: 'inline-block' }}
           onClick={(e) => {
+            trackAd('ad_click', banner, slot);
             const id = youtubeId(banner.linkUrl);
             if (id) { e.preventDefault(); setOpenVideo({ id, title: banner.altText || 'Video' }); }
           }}
         >
-          <img
-            key={`${displayIndex}-${isMobile ? 'm' : 'd'}`}
-            src={imgSrc}
-            alt={banner.altText}
-            style={{
-              opacity: visible ? 1 : 0,
-              transition: 'opacity 0.3s ease',
-              borderRadius: '4px',
-              ...imgStyle,
-            }}
-            onError={() => {
-              setErroredIndices(prev => {
-                const next = new Set<number>(prev);
-                next.add(displayIndex);
-                return next;
-              });
-              setVisible(false);
-              setTimeout(() => {
-                setCurrentIndex(ci => {
-                  const newErrored = new Set<number>(erroredIndices);
-                  newErrored.add(displayIndex);
-                  const next = advanceToNextValid(ci, activeBanners.length, newErrored);
-                  return next !== null ? next : ci;
-                });
-                setVisible(true);
-              }, 300);
-            }}
-          />
+          {img}
         </a>
-      ) : (
-        <img
-          key={`${displayIndex}-${isMobile ? 'm' : 'd'}`}
-          src={imgSrc}
-          alt={banner.altText}
-          style={{
-            opacity: visible ? 1 : 0,
-            transition: 'opacity 0.3s ease',
-            borderRadius: '4px',
-            ...imgStyle,
-          }}
-          onError={() => {
-            setErroredIndices(prev => {
-              const next = new Set<number>(prev);
-              next.add(displayIndex);
-              return next;
-            });
-            setVisible(false);
-            setTimeout(() => {
-              setCurrentIndex(ci => {
-                const newErrored = new Set<number>(erroredIndices);
-                newErrored.add(displayIndex);
-                const next = advanceToNextValid(ci, activeBanners.length, newErrored);
-                return next !== null ? next : ci;
-              });
-              setVisible(true);
-            }, 300);
-          }}
-        />
-      )}
-      {visibleBanners.length > 1 && (
-        <div style={{ display: 'flex', justifyContent: 'center', gap: '4px', marginTop: '4px' }}>
-          {activeBanners.map((_, i) => {
-            if (erroredIndices.has(i)) return null;
-            return (
-              <button
-                key={i}
-                onClick={() => {
-                  setVisible(false);
-                  setTimeout(() => { setCurrentIndex(i); setVisible(true); }, 300);
-                }}
-                aria-label={`Show banner ${i + 1}`}
-                style={{
-                  width: '6px', height: '6px', borderRadius: '50%',
-                  border: 'none', cursor: 'pointer', padding: 0,
-                  background: i === displayIndex ? '#233dff' : '#d1d5db',
-                  transition: 'background 0.2s',
-                }}
-              />
-            );
-          })}
-        </div>
-      )}
-      <p style={{ fontSize: '9px', color: '#9ca3af', margin: '8px 0 0', letterSpacing: '0.05em', textTransform: 'uppercase' }}>Sponsored</p>
+      ) : img}
+      <p style={{ fontSize: '9px', color: '#9ca3af', margin: '8px 0 0', letterSpacing: '0.05em', textTransform: 'uppercase' }}>{label}</p>
       {openVideo && <VideoModal videoId={openVideo.id} title={openVideo.title} onClose={() => setOpenVideo(null)} />}
     </div>
   );
