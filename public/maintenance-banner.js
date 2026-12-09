@@ -14,7 +14,7 @@
  */
 (function () {
   'use strict';
-  var ENABLED = true;
+  var ENABLED = false;
   // Wednesday, December 9, 2026, 10:00 AM Pacific (PST, UTC-8).
   var END_AT = Date.parse('2026-12-09T18:00:00Z');
   var LABEL = 'Scheduled maintenance:';
