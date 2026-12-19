@@ -37,7 +37,7 @@
   function mount() {
     if (!document.body || document.getElementById('hmc-maintenance-banner')) return;
     var bar = el('div', [
-      'position:relative', 'z-index:2147483000', 'box-sizing:border-box', 'width:100%',
+      'position:relative', 'z-index:200', 'box-sizing:border-box', 'width:100%',
       'background:#F4F4F5', 'color:#000000', 'border-top:2px solid ' + BLUE, 'border-bottom:1px solid #E4E4E7',
       'padding:12px 52px 12px 16px', 'display:flex', 'flex-wrap:wrap', 'align-items:center',
       'justify-content:center', 'gap:6px 14px', 'text-align:center',
