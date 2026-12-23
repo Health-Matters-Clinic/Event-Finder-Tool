@@ -14,14 +14,14 @@
  */
 (function () {
   'use strict';
-  var ENABLED = false;
-  // Wednesday, December 9, 2026, 10:00 AM Pacific (PST, UTC-8).
-  var END_AT = Date.parse('2026-12-09T18:00:00Z');
+  var ENABLED = true;
+  // Tuesday, December 29, 2026, 10:00 AM Pacific (PST, UTC-8).
+  var END_AT = Date.parse('2026-12-29T18:00:00Z');
   var LABEL = 'Scheduled maintenance:';
-  var MESSAGE = 'We are under maintenance until Wednesday, December 9, at 10:00 AM Pacific.';
-  var DETAIL = 'Some tools and features may not be working. Thank you for your patience.';
+  var MESSAGE = 'Some HMC services are unavailable from Tuesday, December 22, until Tuesday, December 29, at 10:00 AM Pacific.';
+  var DETAIL = 'This includes the volunteer portal, some sign-ups and texting. If you need support now, call or text 988.';
   var NOTICE_API = 'https://volunteer.healthmatters.clinic/api/public/site-notice';
-  var KEY = 'hmc-maintenance-dismissed-2026-12-07';
+  var KEY = 'hmc-maintenance-dismissed-2026-12-23';
   var BLUE = '#233DFF';
 
   var script = document.currentScript;
