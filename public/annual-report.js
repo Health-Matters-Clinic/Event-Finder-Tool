@@ -38,18 +38,35 @@
     var band = document.createElement('section');
     band.id = 'hmc-ar-band';
     band.setAttribute('aria-labelledby', 'hmc-ar-band-title');
+    // Brand palette, laid out like the HMC letterhead: overlapping rings, a four-color rule and four dots.
+    var rings = function (where) {
+      var ring = function (r, w, color) {
+        return '<circle cx="0" cy="200" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="' + w + '" style="mix-blend-mode:multiply"/>';
+      };
+      return '<svg class="arc ' + where + '" viewBox="0 0 220 200" aria-hidden="true" focusable="false">' +
+        ring(150, 44, '#233DFF') + ring(160, 40, '#FF6F91').replace('cx="0"', 'cx="34"') +
+        ring(92, 34, '#F9C74F') + ring(70, 34, '#FF6E40').replace('cx="0"', 'cx="26"') + '</svg>';
+    };
     band.innerHTML =
-      '<style>#hmc-ar-band{background:#F9C74F;color:#0A0A0A;padding:clamp(56px,9vw,128px) 24px;text-align:center;font-family:Lato,system-ui,sans-serif}' +
-      '#hmc-ar-band p.k{margin:0 0 20px;font-size:14px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}' +
-      '#hmc-ar-band h2{margin:0 auto;max-width:13em;font-family:Archivo,Lato,system-ui,sans-serif;font-weight:900;font-size:clamp(40px,7.4vw,108px);line-height:.92;letter-spacing:-.02em;text-transform:uppercase;color:#0A0A0A}' +
-      '#hmc-ar-band p.s{margin:28px auto 36px;max-width:34em;font-size:clamp(17px,1.6vw,22px);line-height:1.5}' +
-      '#hmc-ar-band a{display:inline-block;background:#0A0A0A;color:#fff;border-radius:999px;padding:18px 34px;font-size:17px;font-weight:700;text-decoration:none;transition:transform .2s}' +
-      '#hmc-ar-band a:hover{transform:translateY(-2px)}#hmc-ar-band a:focus-visible{outline:3px solid #233DFF;outline-offset:3px}' +
+      '<style>#hmc-ar-band{position:relative;overflow:hidden;isolation:isolate;background:#FFFFFF;color:#000;padding:clamp(72px,9vw,132px) 24px;text-align:center;font-family:Lato,system-ui,sans-serif}' +
+      '#hmc-ar-band .rule{position:absolute;left:0;right:0;top:0;height:8px;background:linear-gradient(90deg,#233DFF 0 46%,#FF6F91 46% 62%,#F9C74F 62% 81%,#FF6E40 81% 100%)}' +
+      '#hmc-ar-band .arc{position:absolute;z-index:-1;width:clamp(120px,24vw,340px);height:auto}' +
+      '#hmc-ar-band .bl{left:0;bottom:0}#hmc-ar-band .tr{right:0;top:8px;transform:rotate(180deg)}' +
+      '#hmc-ar-band p.k{margin:0 0 20px;font-size:14px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#233DFF}' +
+      '#hmc-ar-band h2{margin:0 auto;max-width:13em;font-family:Archivo,Lato,system-ui,sans-serif;font-weight:900;font-size:clamp(40px,7.4vw,108px);line-height:.92;letter-spacing:-.02em;text-transform:uppercase;color:#000}' +
+      '#hmc-ar-band h2 span{color:#233DFF}' +
+      '#hmc-ar-band p.s{margin:28px auto 32px;max-width:34em;font-size:clamp(17px,1.6vw,22px);line-height:1.5}' +
+      '#hmc-ar-band a{display:inline-block;background:#233DFF;color:#fff;border-radius:999px;padding:18px 34px;font-size:17px;font-weight:700;text-decoration:none;transition:transform .2s}' +
+      '#hmc-ar-band a:hover{transform:translateY(-2px)}#hmc-ar-band a:focus-visible{outline:3px solid #000;outline-offset:3px}' +
+      '#hmc-ar-band .dots{display:flex;gap:10px;justify-content:center;margin-top:36px}#hmc-ar-band .dots i{width:12px;height:12px;border-radius:50%}' +
+      '@media (max-width:600px){#hmc-ar-band{padding-top:96px;padding-bottom:112px}}' +
       '@media (prefers-reduced-motion:reduce){#hmc-ar-band a{transition:none}}</style>' +
+      '<div class="rule"></div>' + rings('tr') + rings('bl') +
       '<p class="k">2026 Annual Report</p>' +
-      '<h2 id="hmc-ar-band-title">We showed up.<br>Los Angeles felt it.</h2>' +
+      '<h2 id="hmc-ar-band-title">We showed up.<br><span>Los Angeles felt it.</span></h2>' +
       '<p class="s">See what this year built.</p>' +
-      '<a href="' + REPORT + '">Read the report</a>';
+      '<a href="' + REPORT + '">Read the report</a>' +
+      '<div class="dots" aria-hidden="true"><i style="background:#233DFF"></i><i style="background:#FF6F91"></i><i style="background:#F9C74F"></i><i style="background:#FF6E40"></i></div>';
     section.parentNode.insertBefore(band, section);
   }
 
