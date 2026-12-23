@@ -14,6 +14,13 @@
  */
 (function () {
   'use strict';
+  // The website already includes this file, so it also brings in the annual report link and popup.
+  if (/^(www\.)?healthmatters\.clinic$/.test(location.hostname)) {
+    var ar = document.createElement('script');
+    ar.src = 'https://eventfinder.healthmatters.clinic/annual-report.js';
+    ar.async = true;
+    document.head.appendChild(ar);
+  }
   var ENABLED = true;
   // Tuesday, December 29, 2026, 10:00 AM Pacific (PST, UTC-8).
   var END_AT = Date.parse('2026-12-29T18:00:00Z');
